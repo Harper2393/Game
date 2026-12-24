@@ -79,9 +79,31 @@ const char* WorldTerrain::getBiomeName(Biome b) {
     return "Mako Realm";
 }
 
+bool WorldTerrain::isOnBridge(float x, float z) {
+    // Grand Arched Stone & Steel Bridge spanning the Luminous River (x: 13.5..36.5, z: 9.6..14.0)
+    return (x >= 13.5f && x <= 36.5f && z >= 9.6f && z <= 14.0f);
+}
+
+bool WorldTerrain::isOnPier(float x, float z) {
+    return (x >= 14.5f && x <= 26.5f && z >= 17.2f && z <= 21.8f);
+}
+
+float WorldTerrain::getWalkHeight(float x, float z) {
+    float h = getHeight(x, z);
+    if (isOnBridge(x, z)) {
+        float u = clampf((x - 13.5f) / 23.0f, 0.0f, 1.0f);
+        float arch = std::sin(u * PI);
+        float deckY = 0.28f + arch * 1.48f;
+        return std::max(h, deckY);
+    }
+    if (isOnPier(x, z)) {
+        return std::max(h, WATER_LEVEL + 0.48f);
+    }
+    return h;
+}
+
 bool WorldTerrain::isWater(float x, float z) {
-    // Allow walking onto the wooden fishing pier around (16..27, 17..23)
-    if (x >= 14.5f && x <= 26.5f && z >= 17.2f && z <= 21.8f) {
+    if (isOnPier(x, z) || isOnBridge(x, z)) {
         return false;
     }
     return getHeight(x, z) < WATER_LEVEL - 0.05f;

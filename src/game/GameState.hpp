@@ -173,8 +173,14 @@ struct Enemy {
     bool alive = true;
     float respawnTimer = 0.0f;
     float attackCooldown = 0.0f;
+    float attackTimer = 0.0f;
     float hitFlash = 0.0f;
     float animPhase = 0.0f;
+    float speedNorm = 0.0f;
+    Vec3 vel{0.0f, 0.0f, 0.0f};
+    Vec3 knockbackVel{0.0f, 0.0f, 0.0f};
+    float recoilSpring = 0.0f;
+    float recoilVel = 0.0f;
     float chillTimer = 0.0f;
     float burnTimer = 0.0f;
     float radius = 1.1f;
@@ -282,10 +288,17 @@ struct PlayerState {
     CombatStyle combatStyle = CombatStyle::Aggressive;
 
     Vec3 pos{0.0f, 0.25f, 9.5f};
+    Vec3 vel{0.0f, 0.0f, 0.0f};
+    Vec3 knockbackVel{0.0f, 0.0f, 0.0f};
     Vec3 targetPos{0.0f, 0.25f, 9.5f};
     bool hasMoveTarget = false;
     float yaw = PI; // Facing north toward Citadel Spire
     float moveSpeed = 6.2f;
+    float speedNorm = 0.0f;
+    float leanSpring = 0.0f;
+    float leanVel = 0.0f;
+    float recoilSpring = 0.0f;
+    float recoilVel = 0.0f;
     float animPhase = 0.0f;
     float swingTimer = 0.0f;
     float castTimer = 0.0f;

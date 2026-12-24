@@ -306,13 +306,43 @@ uniform mat4 uVP;
 uniform float uTime;
 
 out vec3 vWorldPos;
+out vec3 vNormal;
 out vec2 vUV;
+out float vDepth;
+out float vCrest;
+
+// 4-Octave Gerstner wave swell for crisp 3D river surface motion!
+vec3 gerstnerWave(vec2 pos, vec2 dir, float steepness, float wavelength, float speed, inout vec3 tangent, inout vec3 binormal) {
+    float k = 6.2831853 / wavelength;
+    float c = speed;
+    vec2 d = normalize(dir);
+    float f = k * (dot(d, pos) - c * uTime);
+    float a = steepness / k;
+
+    tangent += vec3(-d.x * d.x * (steepness * sin(f)), d.x * (steepness * cos(f)), -d.x * d.y * (steepness * sin(f)));
+    binormal += vec3(-d.x * d.y * (steepness * sin(f)), d.y * (steepness * cos(f)), -d.y * d.y * (steepness * sin(f)));
+    return vec3(d.x * (a * cos(f)), a * sin(f), d.y * (a * cos(f)));
+}
 
 void main() {
     vec3 p = aPos;
-    p.y += sin(p.x * 0.75 + uTime * 1.8) * 0.045 + cos(p.z * 0.65 - uTime * 1.4) * 0.04;
+    float depth = aColor.r;
+    float damp = smoothstep(0.0, 0.28, depth);
+
+    vec3 tangent = vec3(1.0, 0.0, 0.0);
+    vec3 binormal = vec3(0.0, 0.0, 1.0);
+    vec3 disp = vec3(0.0);
+    disp += gerstnerWave(p.xz, vec2( 0.85,  0.52), 0.11 * damp, 6.2, 1.45, tangent, binormal);
+    disp += gerstnerWave(p.xz, vec2(-0.42,  0.90), 0.08 * damp, 3.8, 1.80, tangent, binormal);
+    disp += gerstnerWave(p.xz, vec2( 0.64, -0.76), 0.06 * damp, 2.3, 2.25, tangent, binormal);
+    disp += gerstnerWave(p.xz, vec2(-0.92, -0.35), 0.04 * damp, 1.4, 2.65, tangent, binormal);
+
+    p += disp;
     vWorldPos = p;
+    vNormal = normalize(cross(binormal, tangent));
     vUV = aUV;
+    vDepth = depth;
+    vCrest = disp.y;
     gl_Position = uVP * vec4(p, 1.0);
 }
 )";
@@ -320,39 +350,194 @@ void main() {
 static const char* WATER_FRAG_SRC = R"(#version 300 es
 precision highp float;
 in vec3 vWorldPos;
+in vec3 vNormal;
 in vec2 vUV;
+in float vDepth;
+in float vCrest;
 
 uniform vec3 uCamPos;
 uniform vec3 uSunDir;
+uniform vec3 uPlayerPos;
 uniform float uTime;
 
 out vec4 FragColor;
 
 void main() {
     vec3 V = normalize(uCamPos - vWorldPos);
-    float w1 = sin(vWorldPos.x * 2.4 + uTime * 2.2) * cos(vWorldPos.z * 2.1 - uTime * 1.7);
-    float w2 = sin(vWorldPos.x * 5.2 - vWorldPos.z * 4.3 + uTime * 3.1);
-    vec3 N = normalize(vec3(w1 * 0.08 + w2 * 0.04, 1.0, w2 * 0.06 - w1 * 0.05));
+    // Fine high-frequency capillary ripples layered over the 3D Gerstner swell normals
+    float r1 = sin(vWorldPos.x * 4.6 + vWorldPos.z * 2.2 + uTime * 3.1);
+    float r2 = cos(vWorldPos.x * 3.3 - vWorldPos.z * 5.8 - uTime * 2.7);
+    vec3 N = normalize(vNormal + vec3(r1 * 0.06 + r2 * 0.04, 0.0, r2 * 0.06 - r1 * 0.04));
 
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
-    vec3 deepCol = vec3(0.03, 0.16, 0.24);
-    vec3 makoTint = vec3(0.08, 0.56, 0.58);
-    vec3 skyRefl = vec3(0.22, 0.38, 0.55);
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4);
+    vec3 shallowCol = vec3(0.08, 0.62, 0.64);
+    vec3 deepCol    = vec3(0.02, 0.13, 0.24);
+    vec3 skyRefl    = vec3(0.24, 0.42, 0.58);
 
+    // Underwater Lifestream caustic shimmer visible in shallow water
+    float caustic = pow(max(0.0, sin(vWorldPos.x * 2.6 + uTime * 1.9) * cos(vWorldPos.z * 2.8 - uTime * 1.5)), 2.0);
+    vec3 col = mix(shallowCol, deepCol, smoothstep(0.05, 0.85, vDepth));
+    col += vec3(0.12, 0.72, 0.66) * caustic * (1.0 - vDepth * 0.75) * 0.35;
+    col = mix(col, skyRefl, clamp(fresnel * 0.82, 0.0, 0.88));
+
+    // Crisp sun specular sparkle glints
     vec3 L = normalize(uSunDir);
     vec3 H = normalize(V + L);
-    float spec = pow(max(dot(N, H), 0.0), 96.0);
+    float spec = pow(max(dot(N, H), 0.0), 140.0);
+    col += vec3(1.0, 0.90, 0.68) * spec * 1.45;
 
-    vec3 col = mix(deepCol, makoTint, 0.35 + 0.25 * w1);
-    col = mix(col, skyRefl, clamp(fresnel * 0.85, 0.0, 0.88));
-    col += vec3(1.0, 0.88, 0.65) * spec * 1.25;
+    // Delicate lacy shoreline foam + subtle wave-crest highlights
+    float shoreWave = sin(vDepth * 34.0 - uTime * 3.6 + r1 * 2.2) * 0.5 + 0.5;
+    float shoreFoam = smoothstep(0.11, 0.008, vDepth) * (0.35 + 0.55 * shoreWave);
+    float crestFoam = smoothstep(0.085, 0.16, vCrest + r1 * 0.015) * 0.24;
+
+    // Subtle expanding ripple ring when hero stands near the river/pier
+    float pDist = length(vWorldPos.xz - uPlayerPos.xz);
+    float wake = smoothstep(3.8, 0.5, pDist) * smoothstep(0.84, 0.98, sin(pDist * 6.5 - uTime * 5.0)) * 0.26;
+
+    float foam = clamp(shoreFoam + crestFoam + wake, 0.0, 0.72);
+    col = mix(col, vec3(0.62, 0.92, 0.96), foam * 0.65);
 
     // Distance fog
     float camDist = length(uCamPos - vWorldPos);
     float fog = clamp((camDist - 24.0) / 86.0, 0.0, 0.88);
     col = mix(col, vec3(0.055, 0.095, 0.155), fog);
 
-    FragColor = vec4(col / (col + vec3(0.85)), 0.86);
+    float alpha = clamp(0.74 + vDepth * 0.20 + foam * 0.14, 0.72, 0.94);
+    FragColor = vec4(col / (col + vec3(0.85)), alpha);
+}
+)";
+
+// ============================================================================
+// GPU-Instanced 3D Swaying Grass & Wildflowers (Wind Waves + Boot Trample!)
+// ============================================================================
+static const char* GRASS_VERT_SRC = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aRootBend; // xy = rootXZ, z = bendFactor (0 root -> 1 tip)
+layout(location = 2) in vec2 aPhaseFlower;
+layout(location = 3) in vec3 aColor;
+
+uniform mat4 uVP;
+uniform vec3 uPlayerPos;
+uniform float uTime;
+
+out vec3 vWorldPos;
+out vec3 vColor;
+out float vBend;
+out float vIsFlower;
+
+void main() {
+    vec3 wp = aPos;
+    float bend = aRootBend.z;
+    float bend2 = bend * bend;
+    vec2 rootXZ = aRootBend.xy;
+    float phase = aPhaseFlower.x;
+
+    // Sweeping diagonal world wind gusts + crisp per-blade breeze flutter
+    float gustWave = sin(uTime * 2.0 + rootXZ.x * 0.20 + rootXZ.y * 0.16);
+    float flutter  = sin(uTime * 4.6 + phase + rootXZ.x * 0.8) * 0.35;
+    float windAmt  = (gustWave * 0.14 + flutter * 0.05 + 0.04) * bend2;
+    wp.x += windAmt * 1.15;
+    wp.z += windAmt * 0.65;
+    wp.y -= abs(windAmt) * 0.28 * bend;
+
+    // Physical Boot-Trample Bending: grass bends away & flattens under the Hero's boots!
+    vec2 away = rootXZ - uPlayerPos.xz;
+    float dist = length(away);
+    if (dist < 1.85 && dist > 0.001) {
+        float push = (1.0 - dist / 1.85);
+        push = push * push;
+        vec2 dir = away / dist;
+        wp.xz += dir * (push * 0.42 * bend);
+        wp.y  -= push * 0.28 * bend;
+    }
+
+    vWorldPos = wp;
+    vColor = aColor;
+    vBend = bend;
+    vIsFlower = aPhaseFlower.y;
+    gl_Position = uVP * vec4(wp, 1.0);
+}
+)";
+
+static const char* GRASS_FRAG_SRC = R"(#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vColor;
+in float vBend;
+in float vIsFlower;
+
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+
+out vec4 FragColor;
+
+void main() {
+    // Rich backlit dusk meadow shading + soft Mako glow on wildflowers
+    float sunLit = 0.52 + 0.58 * vBend;
+    vec3 col = vColor * sunLit * vec3(1.12, 1.06, 0.98);
+    if (vIsFlower > 0.5 && vBend > 0.65) {
+        col += vColor * (vBend - 0.65) * 1.65; // subtle blooming wildflower radiance
+    }
+
+    float camDist = length(uCamPos - vWorldPos);
+    float fog = clamp((camDist - 26.0) / 84.0, 0.0, 0.86);
+    col = mix(col, vec3(0.055, 0.095, 0.155), fog);
+    FragColor = vec4(col / (col + vec3(0.85)), 1.0);
+}
+)";
+
+// ============================================================================
+// Physics-Simulated Fluttering Cloth Pennant / Banner Shader
+// ============================================================================
+static const char* CLOTH_VERT_SRC = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUV;
+layout(location = 3) in vec3 aColor;
+
+uniform mat4 uModel;
+uniform mat4 uVP;
+uniform float uTime;
+uniform float uPhase;
+
+out vec3 vWorldPos;
+out vec3 vColor;
+out float vWaveShade;
+
+void main() {
+    vec3 p = aPos;
+    float pin = aUV.y; // 0 at top crossbar (pinned), 1 at free swallowtail tip
+    float w1 = sin(pin * 6.5 - uTime * 4.4 + uPhase);
+    float w2 = cos(aUV.x * 4.2 + pin * 9.0 - uTime * 6.2 + uPhase * 1.7);
+    float billow = pin * pin;
+    p.z += (w1 * 0.22 + w2 * 0.08) * billow + 0.10 * billow;
+    p.x += sin(pin * 4.0 - uTime * 3.1 + uPhase) * 0.08 * billow;
+
+    vec4 wp = uModel * vec4(p, 1.0);
+    vWorldPos = wp.xyz;
+    vColor = aColor;
+    vWaveShade = 0.78 + 0.30 * w1 + 0.14 * w2;
+    gl_Position = uVP * wp;
+}
+)";
+
+static const char* CLOTH_FRAG_SRC = R"(#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec3 vColor;
+in float vWaveShade;
+
+uniform vec3 uCamPos;
+out vec4 FragColor;
+
+void main() {
+    vec3 col = vColor * vWaveShade * vec3(1.10, 1.08, 1.15);
+    float camDist = length(uCamPos - vWorldPos);
+    float fog = clamp((camDist - 26.0) / 86.0, 0.0, 0.85);
+    col = mix(col, vec3(0.055, 0.095, 0.155), fog);
+    FragColor = vec4(col / (col + vec3(0.85)), 1.0);
 }
 )";
 
@@ -462,12 +647,12 @@ void main() {
 )";
 
 // ============================================================================
-// HD-2D PBR Sprite Shader (3D Point-Lit, Atmospheric Fog, Wind Sway & Tinting)
+// HD-2D Skeletal Mesh-Deformed PBR Sprite Shader (Real Stride, Hair/Cloth Physics, Tree Flutter!)
 // ============================================================================
 static const char* SPRITE_VERT_SRC = R"(#version 300 es
 precision highp float;
 
-layout(location = 0) in vec3 aPos;  // x in [-0.5, 0.5], y in [0.0, 1.0]
+layout(location = 0) in vec3 aPos;  // x in [-0.5, 0.5], y in [0.0, 1.0] (20x24 subdivided mesh!)
 layout(location = 2) in vec2 aUV;
 
 uniform mat4 uVP;
@@ -479,18 +664,119 @@ uniform float uTiltZ;
 uniform float uSway;
 uniform float uTime;
 
+// Real Skeletal & Physics Animation Parameters (ZERO chess-piece hopping!)
+uniform int uAnimMode;       // 0=Biped, 1=Quadruped, 2=Organic Tree, 3=Spire/Crystal
+uniform float uStridePhase;
+uniform float uSpeedNorm;
+uniform float uAttackArc;
+uniform float uLeanRecoil;
+uniform float uHairWind;
+
 out vec2 vUV;
 out vec3 vWorldPos;
 
 void main() {
-    float lx = aPos.x * uSize.x;
-    float ly = aPos.y * uSize.y;
+    float fx = aPos.x; // -0.5 .. 0.5
+    float fy = aPos.y; //  0.0 .. 1.0 (0 = ground/feet, 1 = crown/hair tips)
+    float dirSign = (uFlipX > 0.5) ? -1.0 : 1.0;
 
-    // Smooth tilt (attack lunge / lean) + wind sway on upper foliage
+    float lx = fx * uSize.x;
+    float ly = fy * uSize.y;
+
+    if (uAnimMode == 0) {
+        // ---- BIPED HERO / NPC / ENEMY ARTICULATED SKELETAL KINEMATICS ----
+        // 1. Opposing Left & Right Leg Stride (planted foot holds ground while swing leg arcs forward!)
+        float legZone   = 1.0 - smoothstep(0.18, 0.46, fy);
+        float footWeight = 1.0 - smoothstep(0.0, 0.42, fy);
+        float leftMask  = smoothstep(0.05, -0.06, fx);
+        float rightMask = smoothstep(-0.05, 0.06, fx);
+
+        float sL = sin(uStridePhase);
+        float sR = -sL;
+        float strideX = (leftMask * sL + rightMask * sR) * 0.145 * uSize.x * uSpeedNorm * footWeight;
+        // Lift ONLY the forward-swinging foot (planted foot stays glued to soil, zero chess-piece bounce!)
+        float liftL = max(0.0, sin(uStridePhase + 1.15)) * leftMask;
+        float liftR = max(0.0, sin(uStridePhase + 4.29)) * rightMask;
+        float strideY = (liftL + liftR) * 0.068 * uSize.y * uSpeedNorm * footWeight;
+        // Subtle knee-bend inward shift mid-leg
+        float kneeBand = sin(clamp(fy / 0.44, 0.0, 1.0) * 3.14159);
+        lx += strideX + (leftMask * max(0.0, sL) - rightMask * max(0.0, sR)) * 0.032 * uSize.x * uSpeedNorm * kneeBand;
+        ly += strideY;
+
+        // 2. Natural Torso Weight Transfer & Chest Breathing (above hips)
+        float upperBody = smoothstep(0.36, 0.58, fy);
+        float breathe = sin(uTime * 2.5 + uBasePos.x * 0.5) * 0.011 * uSize.y;
+        float plantDrop = -abs(sin(uStridePhase)) * 0.020 * uSize.y * uSpeedNorm;
+        ly += (breathe + plantDrop) * upperBody;
+        // Subtle chest expansion on inhale
+        lx *= 1.0 + sin(uTime * 2.5 + uBasePos.x * 0.5) * 0.014 * smoothstep(0.42, 0.72, fy) * (1.0 - smoothstep(0.76, 0.92, fy));
+
+        // 3. Spring-Damper Forward Sprint Lean & Hit Knockback Recoil (pivoted smoothly at waist!)
+        float waistPivot = max(0.0, fy - 0.34);
+        lx += (uLeanRecoil * dirSign) * waistPivot * uSize.x * 0.55;
+
+        // 4. Kinetic Weapon Swing / Attack Follow-Through (upper torso + weapon arm arcs forward!)
+        if (uAttackArc > 0.001) {
+            float swingCurve = sin(uAttackArc * 3.14159);
+            float armMask = smoothstep(0.40, 0.65, fy);
+            float swingSide = smoothstep(-0.15, 0.35, fx * dirSign);
+            lx += dirSign * swingCurve * (0.18 + 0.14 * swingSide) * uSize.x * armMask;
+            ly += swingCurve * (0.06 * swingSide - 0.04 * (1.0 - swingSide)) * uSize.y * armMask;
+        }
+
+        // 5. Realistic Flowing Hair & Cloak/Coat Hem Secondary Physics!
+        float hairMask = smoothstep(0.76, 0.94, fy);
+        float hairFlutter = sin(uTime * 5.2 + fx * 14.0 + uBasePos.x) * 0.016 + cos(uTime * 3.6 + fy * 18.0) * 0.012;
+        lx += (-dirSign * uHairWind * 0.085 + hairFlutter) * uSize.x * hairMask;
+        ly += sin(uTime * 4.1 + fx * 10.0) * 0.009 * uSize.y * hairMask;
+
+        // Flowing cape/coat tails billow backward behind sprint velocity + breeze
+        float coatHem = smoothstep(0.20, 0.40, fy) * (1.0 - smoothstep(0.55, 0.72, fy)) * smoothstep(0.10, 0.34, abs(fx));
+        float coatWave = sin(uTime * 4.4 + fy * 11.0 + uBasePos.z * 0.5) * 0.022;
+        lx += (-dirSign * uHairWind * 0.095 + coatWave) * uSize.x * coatHem;
+
+    } else if (uAnimMode == 1) {
+        // ---- QUADRUPED SHINRA GUARD HOUND GALLOP PHYSICS ----
+        float legZone = 1.0 - smoothstep(0.18, 0.50, fy);
+        float frontMask = smoothstep(0.08, -0.10, fx * dirSign);
+        float rearMask  = smoothstep(-0.08, 0.10, fx * dirSign);
+        float sF = sin(uStridePhase);
+        float sB = sin(uStridePhase + 2.4);
+        lx += (frontMask * sF + rearMask * sB) * 0.16 * uSize.x * uSpeedNorm * legZone;
+        ly += (frontMask * max(0.0, cos(uStridePhase)) + rearMask * max(0.0, cos(uStridePhase + 2.4))) * 0.085 * uSize.y * uSpeedNorm * legZone;
+        // Sinuous spine flex + lunging bite arc
+        float spine = smoothstep(0.38, 0.78, fy);
+        ly += sin(uStridePhase + fx * 3.5) * 0.032 * uSize.y * uSpeedNorm * spine;
+        lx += dirSign * sin(uAttackArc * 3.14159) * 0.24 * uSize.x * spine;
+        lx += (uLeanRecoil * dirSign) * max(0.0, fy - 0.25) * uSize.x * 0.50;
+
+    } else if (uAnimMode == 2) {
+        // ---- ORGANIC MULTI-FREQUENCY TREE WIND & CHOP-IMPACT PHYSICS ----
+        // Roots & lower trunk (fy < 0.25) remain 100% locked into the earth!
+        float trunkBend = smoothstep(0.22, 0.88, fy);
+        float gust = sin(uTime * 1.65 + uBasePos.x * 0.28 + uBasePos.z * 0.22) * uSway;
+        lx += (gust + uLeanRecoil * 0.45) * trunkBend * trunkBend * uSize.x * 0.25;
+
+        // Turbulent outer leaf-cluster rustling in the upper crown!
+        float canopyMask = smoothstep(0.42, 0.75, fy);
+        float radialEdge = smoothstep(0.06, 0.44, length(vec2(fx, fy - 0.65)));
+        float leafRustleX = sin(uTime * 4.3 + fx * 13.0 + fy * 7.0 + uBasePos.x) * 0.018
+                          + cos(uTime * 2.9 + fx * 8.0 - fy * 11.0 + uBasePos.z) * 0.012;
+        float leafRustleY = cos(uTime * 3.8 + fx * 11.0 + fy * 9.0 + uBasePos.z) * 0.014;
+        lx += leafRustleX * uSize.x * canopyMask * (0.4 + 0.85 * radialEdge);
+        ly += leafRustleY * uSize.y * canopyMask * (0.4 + 0.85 * radialEdge);
+
+    } else {
+        // ---- GRAND MAKO SPIRE / CRYSTAL HARMONIC LEVITATION ----
+        float upperCrystal = smoothstep(0.54, 0.82, fy);
+        ly += sin(uTime * 2.4 + uBasePos.x) * 0.022 * uSize.y * upperCrystal;
+        lx += uLeanRecoil * smoothstep(0.15, 0.85, fy) * uSize.x * 0.22;
+    }
+
+    // Optional small overall tilt (stagger / chop hit)
     float c = cos(uTiltZ), s = sin(uTiltZ);
     float rx = lx * c - ly * s;
     float ry = lx * s + ly * c;
-    rx += sin(uTime * 1.9 + uBasePos.x * 0.45 + uBasePos.z * 0.35) * uSway * aPos.y * aPos.y;
 
     vec3 wp = uBasePos + uCamRight * rx + vec3(0.0, ry, 0.0);
     vWorldPos = wp;
@@ -510,6 +796,8 @@ uniform sampler2D uSpriteTex;
 uniform vec3 uCamPos;
 uniform vec3 uTint;
 uniform vec3 uEmissive;
+uniform vec3 uHairTint;
+uniform float uHairTintStrength;
 uniform vec4 uPointLightPosRad[8];
 uniform vec4 uPointLightColInt[8];
 
@@ -520,7 +808,22 @@ void main() {
     if (tex.a < 0.06) discard;
 
     // Decode sRGB sprite artwork to linear so it matches our PBR world + ACES filmic pass!
-    vec3 col = pow(clamp(tex.rgb, 0.001, 1.0), vec3(2.2)) * uTint;
+    vec3 baseLin = pow(clamp(tex.rgb, 0.001, 1.0), vec3(2.2));
+
+    // Selective Hair Color customization in Character Creator (upper head crown region, preserving skin!)
+    vec3 tintUse = uTint;
+    if (uHairTintStrength > 0.01 && vUV.y < 0.24) {
+        // Skin tends to have high R > G > B mid-saturation; hair crown sits in top 22% with distinct chroma/luma
+        float headZone = 1.0 - smoothstep(0.14, 0.24, vUV.y);
+        float isNotFaceCenter = smoothstep(0.04, 0.14, length(vec2((vUV.x - 0.5) * 1.4, vUV.y - 0.17)));
+        float hairMask = headZone * clamp(isNotFaceCenter + (1.0 - smoothstep(0.06, 0.13, vUV.y)), 0.0, 1.0);
+        float lum = dot(baseLin, vec3(0.299, 0.587, 0.114));
+        vec3 recoloredHair = max(vec3(0.06), uHairTint) * (lum * 1.45 + 0.06);
+        baseLin = mix(baseLin, recoloredHair, hairMask * uHairTintStrength);
+        tintUse = mix(uTint, vec3(1.0), hairMask * 0.75);
+    }
+
+    vec3 col = baseLin * tintUse;
 
     // Preserve the artist-rendered PBR shading inside the sprite while dynamically
     // integrating 3D Midgar twilight ambient + all 8 dynamic world point lights!
@@ -618,7 +921,9 @@ bool Renderer::init(int width, int height) {
     textures_.init();
 
     terrainMesh_     = MeshFactory::createTerrain(128);
-    waterMesh_       = MeshFactory::createWaterPlane(36);
+    waterMesh_       = MeshFactory::createWaterPlane(72);
+    grassMesh_       = MeshFactory::createGrassField();
+    bannerMesh_      = MeshFactory::createBannerCloth(0.95f, 3.4f, 8, 14);
     boxMesh_         = MeshFactory::createBox(1.0f, 1.0f, 1.0f);
     cylMesh_         = MeshFactory::createCylinder(0.5f, 0.5f, 1.0f, 16);
     coneMesh_        = MeshFactory::createCylinder(0.55f, 0.02f, 1.0f, 16);
@@ -647,18 +952,10 @@ bool Renderer::init(int width, int height) {
     lanternMesh_     = MeshFactory::createStreetLantern();
     quadMesh_        = MeshFactory::createFullscreenQuad();
 
-    // Bottom-anchored upright billboard quad (x in [-0.5, 0.5], y in [0, 1], UV top=0 bottom=1)
-    {
-        std::vector<Vertex> sv = {
-            {{-0.5f, 0.0f, 0.0f}, {0, 0, 1}, {0.0f, 1.0f}, {1, 1, 1}},
-            {{ 0.5f, 0.0f, 0.0f}, {0, 0, 1}, {1.0f, 1.0f}, {1, 1, 1}},
-            {{ 0.5f, 1.0f, 0.0f}, {0, 0, 1}, {1.0f, 0.0f}, {1, 1, 1}},
-            {{-0.5f, 1.0f, 0.0f}, {0, 0, 1}, {0.0f, 0.0f}, {1, 1, 1}}
-        };
-        std::vector<uint32_t> si = {0, 1, 2, 0, 2, 3};
-        spriteQuadMesh_.upload(sv, si);
-    }
-    // Horizontal ground quad for soft contact shadows
+    // High-resolution 20x24 subdivided sprite mesh for true skeletal stride, hair/cloth physics & leaf rustle!
+    spriteQuadMesh_  = MeshFactory::createSubdividedSpriteGrid(20, 24);
+
+    // Horizontal ground quad for soft slope-aligned contact shadows
     {
         std::vector<Vertex> gv = {
             {{-0.5f, 0.0f, -0.5f}, {0, 1, 0}, {0.0f, 0.0f}, {1, 1, 1}},
@@ -686,6 +983,8 @@ bool Renderer::initShaders() {
     ok &= shadowShader_.compile(SHADOW_VERT_SRC, SHADOW_FRAG_SRC, "shadow");
     ok &= skyShader_.compile(SKY_VERT_SRC, SKY_FRAG_SRC, "sky");
     ok &= waterShader_.compile(WATER_VERT_SRC, WATER_FRAG_SRC, "water");
+    ok &= grassShader_.compile(GRASS_VERT_SRC, GRASS_FRAG_SRC, "grass");
+    ok &= clothShader_.compile(CLOTH_VERT_SRC, CLOTH_FRAG_SRC, "cloth");
     ok &= vfxShader_.compile(VFX_VERT_SRC, VFX_FRAG_SRC, "vfx");
     ok &= spriteShader_.compile(SPRITE_VERT_SRC, SPRITE_FRAG_SRC, "sprite");
     ok &= shadowBlobShader_.compile(BLOB_VERT_SRC, BLOB_FRAG_SRC, "shadow_blob");
@@ -1076,6 +1375,11 @@ void Renderer::render(const GameState& state) {
     if (locPos >= 0) glUniform4fv(locPos, 8, posData);
     if (locCol >= 0) glUniform4fv(locCol, 8, colData);
 
+    // Update live world physics particles (footstep dust, falling leaves, forge smoke/embers, fountain mist)
+    float dtPart = (lastParticleTime_ > 0.0f) ? clampf(state.worldTime - lastParticleTime_, 0.0f, 0.06f) : 0.016f;
+    lastParticleTime_ = state.worldTime;
+    updateWorldParticles(state, dtPart);
+
     // Terrain
     MaterialParams terrainMat;
     terrainMat.tex = MaterialTex::TerrainDetail;
@@ -1087,13 +1391,19 @@ void Renderer::render(const GameState& state) {
 
     renderSceneGeometry(state);
 
-    // 2c. Luminous River Water
+    // 2c. GPU-Instanced 3D Swaying Grass & Wildflowers (with Hero Boot Trample Physics!)
+    renderGrassField(state);
+
+    // 2d. Physics-Simulated Fluttering SOLDIER Banners (Watchtower & Arched Bridge!)
+    renderClothBanners(state);
+
+    // 2e. 4-Wave Gerstner Luminous River Water with Shoreline Foam & Caustics
     renderWater(state);
 
-    // 2d. Ground Contact Shadows + Depth-Sorted HD-2D FF7 Remake PBR Sprites!
+    // 2f. Ground Contact Shadows + Depth-Sorted Skeletal HD-2D FF7 Remake PBR Sprites!
     renderSpritesPass(state);
 
-    // 2e. Additive/Alpha VFX, Spells, Sword Slashes, Target Reticles & Lifestream Motes
+    // 2g. Additive/Alpha VFX, Spells, Sword Slashes, World Physics Particles & Lifestream Motes
     renderVfxAndMotes(state);
 
     // ------------------------------------------------------------------------
@@ -1175,22 +1485,204 @@ void Renderer::renderWater(const GameState& state) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
     waterShader_.use();
     waterShader_.setMat4("uVP", vpMat_);
     waterShader_.setVec3("uCamPos", cam_.eyePos());
     waterShader_.setVec3("uSunDir", Vec3(0.55f, 0.52f, 0.65f).normalized());
+    waterShader_.setVec3("uPlayerPos", state.player.pos);
     waterShader_.setFloat("uTime", state.worldTime);
     waterMesh_.draw();
+    glEnable(GL_CULL_FACE);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
 }
 
+void Renderer::renderGrassField(const GameState& state) {
+    if (!grassMesh_.valid()) return;
+    glDisable(GL_CULL_FACE);
+    grassShader_.use();
+    grassShader_.setMat4("uVP", vpMat_);
+    grassShader_.setVec3("uCamPos", cam_.eyePos());
+    grassShader_.setVec3("uSunDir", Vec3(0.55f, 0.52f, 0.65f).normalized());
+    grassShader_.setVec3("uPlayerPos", state.player.pos);
+    grassShader_.setFloat("uTime", state.worldTime);
+    grassMesh_.draw();
+    glEnable(GL_CULL_FACE);
+}
+
+void Renderer::renderClothBanners(const GameState& state) {
+    if (!bannerMesh_.valid()) return;
+    glDisable(GL_CULL_FACE);
+    clothShader_.use();
+    clothShader_.setMat4("uVP", vpMat_);
+    clothShader_.setVec3("uCamPos", cam_.eyePos());
+    clothShader_.setFloat("uTime", state.worldTime);
+
+    auto drawBanner = [&](const Vec3& pos, float yaw, float scale, float phase) {
+        Mat4 m = Mat4::translate(pos) * Mat4::rotateY(yaw) * Mat4::scale(scale);
+        clothShader_.setMat4("uModel", m);
+        clothShader_.setFloat("uPhase", phase);
+        bannerMesh_.draw();
+    };
+
+    // Twin SOLDIER banners fluttering from Aetherbrook Watchtower ramparts
+    float wy = WorldTerrain::getHeight(14.0f, -9.5f);
+    drawBanner({12.3f, wy + 7.2f, -6.9f}, 0.25f, 1.0f, 0.0f);
+    drawBanner({15.7f, wy + 7.2f, -6.9f}, -0.25f, 1.0f, 1.8f);
+
+    // Citadel Forge guild banner beside the warm hearth
+    float fy = WorldTerrain::getHeight(-14.0f, -9.5f);
+    drawBanner({-10.6f, fy + 4.3f, -6.7f}, 0.0f, 0.72f, 3.1f);
+
+    // Bridge entrance pennants welcoming travelers across the Luminous River
+    drawBanner({14.0f, 3.65f, 9.6f}, 0.0f, 0.65f, 0.9f);
+    drawBanner({14.0f, 3.65f, 14.0f}, PI, 0.65f, 2.4f);
+
+    glEnable(GL_CULL_FACE);
+}
+
+void Renderer::updateWorldParticles(const GameState& state, float dt) {
+    auto nextF = [&]() -> float {
+        particleRng_ = particleRng_ * 1664525u + 1013904223u;
+        return float((particleRng_ >> 8) & 0xFFFFu) / 65535.0f;
+    };
+
+    // Integrate existing world physics particles (gravity, air drag, wind flutter)
+    for (auto it = particles_.begin(); it != particles_.end(); ) {
+        it->age += dt;
+        if (it->age >= it->lifetime) {
+            it = particles_.erase(it);
+            continue;
+        }
+        it->vel.y -= it->gravity * dt;
+        float damp = std::exp(-it->drag * dt);
+        it->vel.x *= damp;
+        it->vel.z *= damp;
+        if (it->flutter > 0.0f) {
+            it->vel.x += std::sin(state.worldTime * 3.8f + it->pos.y * 2.5f) * it->flutter * dt;
+            it->vel.z += std::cos(state.worldTime * 3.1f + it->pos.x * 2.1f) * it->flutter * dt;
+        }
+        it->pos = it->pos + it->vel * dt;
+        ++it;
+    }
+
+    if (particles_.size() > 160) return;
+
+    // 1. Footstep Dust & Grass Sprays behind running Hero boots!
+    if (!state.inCharacterCreator && state.player.speedNorm > 0.25f) {
+        footstepTimer_ += dt * (1.0f + state.player.speedNorm * 2.2f);
+        if (footstepTimer_ >= 0.26f) {
+            footstepTimer_ = 0.0f;
+            Vec3 p = state.player.pos;
+            Biome b = WorldTerrain::getBiome(p.x, p.z);
+            Vec3 dustCol = (b == Biome::MakoForest) ? Vec3(0.42f, 0.54f, 0.36f)
+                         : (b == Biome::LuminousRiver ? Vec3(0.68f, 0.85f, 0.88f) : Vec3(0.56f, 0.58f, 0.64f));
+            for (int i = 0; i < 2; ++i) {
+                WorldParticle wp;
+                wp.pos = p + Vec3((nextF() - 0.5f) * 0.45f, 0.08f, (nextF() - 0.5f) * 0.45f);
+                wp.vel = Vec3(-state.player.vel.x * 0.22f + (nextF() - 0.5f) * 0.9f,
+                              0.55f + nextF() * 0.65f,
+                              -state.player.vel.z * 0.22f + (nextF() - 0.5f) * 0.9f);
+                wp.color = dustCol;
+                wp.size = 0.09f + nextF() * 0.06f;
+                wp.lifetime = 0.55f + nextF() * 0.35f;
+                wp.gravity = 1.4f;
+                wp.drag = 2.4f;
+                wp.additive = false;
+                particles_.push_back(wp);
+            }
+        }
+    }
+
+    // 2. Ambient World Life: Forge Chimney Smoke & Embers, Fountain Mist, Falling Forest Leaves!
+    ambientSpawnTimer_ += dt;
+    if (ambientSpawnTimer_ >= 0.14f) {
+        ambientSpawnTimer_ = 0.0f;
+
+        // 2a. Rising Forge Chimney Smoke & Glowing Embers (-11.2, fy + 6.6, -7.8)
+        float fy = WorldTerrain::getHeight(-14.0f, -9.5f);
+        {
+            WorldParticle sm;
+            sm.pos = {-11.2f + (nextF() - 0.5f) * 0.35f, fy + 6.7f, -7.8f + (nextF() - 0.5f) * 0.35f};
+            sm.vel = {0.55f + nextF() * 0.35f, 1.35f + nextF() * 0.55f, 0.28f + (nextF() - 0.5f) * 0.25f};
+            sm.color = (nextF() > 0.72f) ? Vec3(1.0f, 0.52f, 0.16f) : Vec3(0.36f, 0.40f, 0.46f);
+            sm.size = (sm.color.x > 0.8f) ? 0.08f : (0.24f + nextF() * 0.16f);
+            sm.lifetime = 2.2f + nextF() * 1.1f;
+            sm.gravity = -0.15f;
+            sm.drag = 0.45f;
+            sm.flutter = 0.7f;
+            sm.additive = (sm.color.x > 0.8f);
+            particles_.push_back(sm);
+        }
+
+        // 2b. Cid's Anvil & Campfire Rising Sparks
+        if (nextF() > 0.45f) {
+            bool anvil = nextF() > 0.5f;
+            Vec3 origin = anvil ? Vec3(-10.5f, WorldTerrain::getHeight(-10.5f, -3.5f) + 1.05f, -3.5f)
+                                : Vec3(9.5f, WorldTerrain::getHeight(9.5f, -3.5f) + 0.55f, -3.5f);
+            WorldParticle sp;
+            sp.pos = origin + Vec3((nextF() - 0.5f) * 0.3f, 0.0f, (nextF() - 0.5f) * 0.3f);
+            sp.vel = {(nextF() - 0.5f) * 1.8f, 1.6f + nextF() * 1.5f, (nextF() - 0.5f) * 1.8f};
+            sp.color = {1.0f, 0.68f, 0.18f};
+            sp.size = 0.065f;
+            sp.lifetime = 0.65f + nextF() * 0.45f;
+            sp.gravity = anvil ? 4.2f : -0.4f;
+            sp.drag = 0.8f;
+            sp.additive = true;
+            particles_.push_back(sp);
+        }
+
+        // 2c. Cascading Mako Fountain Mist & Spray around (0, 0)
+        {
+            float a = nextF() * TWO_PI;
+            float r = 0.55f + nextF() * 1.25f;
+            float by = WorldTerrain::getHeight(0.0f, 0.0f);
+            WorldParticle mist;
+            mist.pos = {std::cos(a) * r, by + 2.35f + nextF() * 1.2f, std::sin(a) * r};
+            mist.vel = {std::cos(a) * (0.75f + nextF() * 0.5f), 0.7f + nextF() * 0.6f, std::sin(a) * (0.75f + nextF() * 0.5f)};
+            mist.color = {0.22f, 0.98f, 0.90f};
+            mist.size = 0.08f + nextF() * 0.06f;
+            mist.lifetime = 1.15f + nextF() * 0.55f;
+            mist.gravity = 2.6f;
+            mist.drag = 0.5f;
+            mist.additive = true;
+            particles_.push_back(mist);
+        }
+
+        // 2d. Drifting Falling Forest Leaves & Golden/Mako Petals from nearby Trees!
+        for (const auto& r : state.resources) {
+            if (r.depleted) continue;
+            if (r.type != ResourceType::OakTree && r.type != ResourceType::AetherWillow) continue;
+            if (distXZ(r.pos, state.player.pos) > 22.0f) continue;
+            if (nextF() > (r.shakeTimer > 0.0f ? 0.35f : 0.86f)) {
+                WorldParticle lf;
+                lf.pos = r.pos + Vec3((nextF() - 0.5f) * 3.6f, 2.8f + nextF() * 2.4f, (nextF() - 0.5f) * 3.6f);
+                lf.vel = {0.55f + (nextF() - 0.5f) * 0.5f, -0.35f - nextF() * 0.35f, 0.25f + (nextF() - 0.5f) * 0.5f};
+                if (r.type == ResourceType::AetherWillow) lf.color = {0.26f, 0.96f, 0.86f};
+                else if (r.id % 3 == 0) lf.color = {0.96f, 0.58f, 0.20f}; // autumn dusk maple leaf!
+                else lf.color = {0.36f, 0.68f, 0.24f};
+                lf.size = 0.085f + nextF() * 0.045f;
+                lf.lifetime = 2.6f + nextF() * 1.4f;
+                lf.gravity = 0.22f;
+                lf.drag = 0.95f;
+                lf.flutter = 2.6f;
+                lf.additive = (r.type == ResourceType::AetherWillow);
+                particles_.push_back(lf);
+                break;
+            }
+        }
+    }
+}
+
 void Renderer::drawContactShadow(const Vec3& worldPos, float radiusX, float radiusZ, float opacity) {
-    float gy = WorldTerrain::getHeight(worldPos.x, worldPos.z);
-    Vec3 n = WorldTerrain::getNormal(worldPos.x, worldPos.z).normalized();
+    float gy = WorldTerrain::getWalkHeight(worldPos.x, worldPos.z);
+    Vec3 n = (WorldTerrain::isOnBridge(worldPos.x, worldPos.z) || WorldTerrain::isOnPier(worldPos.x, worldPos.z))
+                 ? Vec3{0.0f, 1.0f, 0.0f}
+                 : WorldTerrain::getNormal(worldPos.x, worldPos.z).normalized();
     Vec3 right = cross({0.0f, 0.0f, 1.0f}, n).normalized();
     Vec3 fwd = cross(n, right).normalized();
-    Vec3 center = {worldPos.x, gy + 0.075f, worldPos.z};
+    Vec3 center = {worldPos.x, gy + 0.065f, worldPos.z};
 
     Mat4 m = Mat4::identity();
     m.m[0] = right.x * (radiusX * 2.0f); m.m[1] = right.y * (radiusX * 2.0f); m.m[2]  = right.z * (radiusX * 2.0f);
@@ -1205,7 +1697,7 @@ void Renderer::drawContactShadow(const Vec3& worldPos, float radiusX, float radi
 
 void Renderer::drawPbrSprite(SpriteSlot slot, const Vec3& worldBasePos, float width, float height,
                              bool flipX, float tiltZ, const Vec3& tint, const Vec3& emissive,
-                             float swayAmt, float time) {
+                             float swayAmt, float time, const SpriteAnimParams& anim) {
     GLuint tex = spriteTex_[static_cast<size_t>(slot)];
     if (!tex) return;
     glActiveTexture(GL_TEXTURE0);
@@ -1218,6 +1710,16 @@ void Renderer::drawPbrSprite(SpriteSlot slot, const Vec3& worldBasePos, float wi
     spriteShader_.setVec3("uEmissive", emissive);
     spriteShader_.setFloat("uSway", swayAmt);
     spriteShader_.setFloat("uTime", time);
+
+    spriteShader_.setInt("uAnimMode", anim.animMode);
+    spriteShader_.setFloat("uStridePhase", anim.stridePhase);
+    spriteShader_.setFloat("uSpeedNorm", anim.speedNorm);
+    spriteShader_.setFloat("uAttackArc", anim.attackArc);
+    spriteShader_.setFloat("uLeanRecoil", anim.leanRecoil);
+    spriteShader_.setFloat("uHairWind", anim.hairWind);
+    spriteShader_.setVec3("uHairTint", anim.hairTint);
+    spriteShader_.setFloat("uHairTintStrength", anim.hairTintStrength);
+
     spriteQuadMesh_.draw();
 }
 
@@ -1238,6 +1740,7 @@ void Renderer::renderSpritesPass(const GameState& state) {
         float shadowR;
         float shadowOp;
         float distSq;
+        SpriteAnimParams anim;
     };
 
     Vec3 eye = cam_.eyePos();
@@ -1248,71 +1751,120 @@ void Renderer::renderSpritesPass(const GameState& state) {
     float t = state.worldTime;
 
     std::vector<SpriteDraw> list;
-    list.reserve(64);
+    list.reserve(72);
 
     auto push = [&](SpriteSlot slot, const Vec3& pos, float w, float h, bool flipX, float tiltZ,
-                    const Vec3& tint, const Vec3& emissive, float sway, float shadowR, float shadowOp) {
+                    const Vec3& tint, const Vec3& emissive, float sway, float shadowR, float shadowOp,
+                    const SpriteAnimParams& anim) {
         if (!hasSprite(slot)) return;
         Vec3 d = pos - eye;
-        list.push_back({slot, pos, w, h, flipX, tiltZ, tint, emissive, sway, shadowR, shadowOp, d.lengthSq()});
+        list.push_back({slot, pos, w, h, flipX, tiltZ, tint, emissive, sway, shadowR, shadowOp, d.lengthSq(), anim});
     };
 
-    // 1. Central Grand Mako Reactor Fountain Spire!
+    // 1. Central Grand Mako Reactor Fountain Spire (rock-solid base + harmonic crystal energy pulse!)
     if (hasSprite(SpriteSlot::MakoSpire)) {
         float by = WorldTerrain::getHeight(0.0f, 0.0f);
+        SpriteAnimParams spireAnim;
+        spireAnim.animMode = 3;
         push(SpriteSlot::MakoSpire, {0.0f, by - 0.12f, 0.0f}, 7.8f, 7.8f, false, 0.0f,
-             {1.0f, 1.0f, 1.0f}, {0.03f, 0.14f, 0.12f}, 0.0f, 3.4f, 0.45f);
+             {1.0f, 1.0f, 1.0f}, {0.03f, 0.14f, 0.12f}, 0.0f, 3.3f, 0.45f, spireAnim);
     }
 
-    // 2. Trees & Crystal Ore Veins
+    // 2. Organic Wind-Rustling Trees (3 Unique Variants!) & Distinct Ore Crystal Clusters (3 Unique Variants!)
     for (const auto& r : state.resources) {
         if (r.depleted) continue;
-        float shake = r.shakeTimer > 0.0f ? std::sin(t * 52.0f) * 0.07f : 0.0f;
-        if (r.type == ResourceType::OakTree && hasSprite(SpriteSlot::TreeOak)) {
-            float sz = 6.2f * r.scale;
-            push(SpriteSlot::TreeOak, r.pos + Vec3(0, -0.10f, 0), sz, sz, (r.id % 2 == 0), shake,
-                 {0.96f, 1.0f, 0.94f}, {0, 0, 0}, 0.14f, 2.3f * r.scale, 0.44f);
+        float chopWobble = r.shakeTimer > 0.0f ? std::sin(t * 46.0f) * (r.shakeTimer * 0.85f) : 0.0f;
+
+        if (r.type == ResourceType::OakTree) {
+            bool isBlossom = (r.id % 3 == 0) && hasSprite(SpriteSlot::TreeBlossom);
+            SpriteSlot slot = isBlossom ? SpriteSlot::TreeBlossom : SpriteSlot::TreeOak;
+            if (hasSprite(slot)) {
+                SpriteAnimParams ta;
+                ta.animMode = 2;
+                ta.leanRecoil = chopWobble;
+                float sz = (isBlossom ? 6.4f : 6.2f) * r.scale;
+                push(slot, r.pos + Vec3(0, -0.10f, 0), sz, sz, (r.id % 2 == 0), 0.0f,
+                     {1.0f, 1.0f, 1.0f}, isBlossom ? Vec3(0.06f, 0.02f, 0.0f) : Vec3(0, 0, 0),
+                     0.24f, 2.25f * r.scale, 0.44f, ta);
+            }
         } else if (r.type == ResourceType::AetherWillow && hasSprite(SpriteSlot::TreeWillow)) {
-            float sz = 6.5f * r.scale;
-            push(SpriteSlot::TreeWillow, r.pos + Vec3(0, -0.10f, 0), sz, sz, (r.id % 2 == 1), shake,
-                 {1.0f, 1.0f, 1.0f}, {0.04f, 0.18f, 0.16f}, 0.18f, 2.4f * r.scale, 0.42f);
-        } else if ((r.type == ResourceType::IronVein || r.type == ResourceType::MithrilVein ||
-                    r.type == ResourceType::MakoCrystalVein) && hasSprite(SpriteSlot::MakoCrystal)) {
-            Vec3 tint = {1.0f, 1.0f, 1.0f};
+            SpriteAnimParams ta;
+            ta.animMode = 2;
+            ta.leanRecoil = chopWobble;
+            float sz = 6.6f * r.scale;
+            push(SpriteSlot::TreeWillow, r.pos + Vec3(0, -0.10f, 0), sz, sz, (r.id % 2 == 1), 0.0f,
+                 {1.0f, 1.0f, 1.0f}, {0.04f, 0.18f, 0.16f}, 0.30f, 2.35f * r.scale, 0.42f, ta);
+        } else if (r.type == ResourceType::IronVein || r.type == ResourceType::MithrilVein ||
+                   r.type == ResourceType::MakoCrystalVein) {
+            SpriteSlot oreSlot = SpriteSlot::MakoCrystal;
             Vec3 emis = {0.05f, 0.22f, 0.20f};
-            if (r.type == ResourceType::IronVein) { tint = {1.05f, 0.82f, 0.65f}; emis = {0.02f, 0.01f, 0.0f}; }
-            else if (r.type == ResourceType::MithrilVein) { tint = {0.74f, 0.88f, 1.18f}; emis = {0.03f, 0.09f, 0.20f}; }
-            float sz = 2.35f * r.scale;
-            push(SpriteSlot::MakoCrystal, r.pos + Vec3(0, -0.06f, 0), sz, sz, (r.id % 2 == 0), shake,
-                 tint, emis, 0.0f, 1.15f * r.scale, 0.48f);
+            if (r.type == ResourceType::IronVein && hasSprite(SpriteSlot::OreIron)) {
+                oreSlot = SpriteSlot::OreIron;
+                emis = {0.04f, 0.02f, 0.0f};
+            } else if (r.type == ResourceType::MithrilVein && hasSprite(SpriteSlot::OreMithril)) {
+                oreSlot = SpriteSlot::OreMithril;
+                emis = {0.04f, 0.10f, 0.24f};
+            }
+            if (hasSprite(oreSlot)) {
+                SpriteAnimParams oa;
+                oa.animMode = 3;
+                oa.leanRecoil = chopWobble * 0.5f;
+                float sz = 2.4f * r.scale;
+                push(oreSlot, r.pos + Vec3(0, -0.06f, 0), sz, sz, (r.id % 2 == 0), 0.0f,
+                     {1.0f, 1.0f, 1.0f}, emis, 0.0f, 1.15f * r.scale, 0.48f, oa);
+            }
         }
     }
 
-    // 3. Citadel NPCs
+    // 3. Three Completely Unique Citadel NPCs with Living Idle Motions (ZERO Clones!)
     for (const auto& npc : state.npcs) {
-        if (!hasSprite(SpriteSlot::NpcWarden)) continue;
-        Vec3 tint = (npc.id == 2) ? Vec3(1.06f, 0.92f, 0.96f)
-                  : (npc.id == 3 ? Vec3(0.86f, 1.04f, 1.06f) : Vec3(1.0f, 1.0f, 1.0f));
-        float bob = std::sin(t * 2.2f + float(npc.id)) * 0.03f;
-        push(SpriteSlot::NpcWarden, npc.pos + Vec3(0, bob, 0), 2.25f, 2.25f, (npc.id == 2), 0.0f,
-             tint, {0, 0, 0}, 0.0f, 0.68f, 0.48f);
+        SpriteSlot npcSlot = SpriteSlot::NpcWarden;
+        if (npc.id == 2 && hasSprite(SpriteSlot::NpcCaptain)) npcSlot = SpriteSlot::NpcCaptain;
+        else if (npc.id == 3 && hasSprite(SpriteSlot::NpcSage)) npcSlot = SpriteSlot::NpcSage;
+        if (!hasSprite(npcSlot)) continue;
+
+        SpriteAnimParams na;
+        na.animMode = 0;
+        na.stridePhase = t * 1.4f + float(npc.id) * 1.7f;
+        na.speedNorm = 0.0f;
+        na.hairWind = 0.28f + 0.14f * std::sin(t * 1.9f + float(npc.id));
+        // Forge-Master Cid rhythmically works the forge; Elder Rowan channels Lifestream energy!
+        if (npc.id == 1) {
+            float cycle = std::fmod(t * 0.75f, 1.0f);
+            na.attackArc = (cycle < 0.35f) ? (cycle / 0.35f) : 0.0f;
+        } else if (npc.id == 3) {
+            na.leanRecoil = std::sin(t * 1.4f) * 0.05f;
+        }
+        float npcSize = (npc.id == 2) ? 2.38f : 2.32f;
+        push(npcSlot, npc.pos, npcSize, npcSize, false, 0.0f,
+             {1.0f, 1.0f, 1.0f}, (npc.id == 3) ? Vec3(0.02f, 0.08f, 0.06f) : Vec3(0, 0, 0),
+             0.0f, 0.68f, 0.48f, na);
     }
 
-    // 4. Monsters & Ancient Mako Golem Boss!
+    // 4. Monsters & Ancient Mako Golem Boss (Skeletal Stride, Quadruped Gallop, Lunge & Knockback Physics!)
     for (const auto& e : state.enemies) {
         if (!e.alive) continue;
         SpriteSlot slot = SpriteSlot::EnemyScrapper;
-        float sz = 2.35f;
+        float sz = 2.38f;
         float shR = 0.85f;
-        if (e.kind == EnemyKind::GuardHound) { slot = SpriteSlot::EnemyHound; sz = 2.15f; shR = 0.95f; }
-        else if (e.kind == EnemyKind::MakoSentinel) { slot = SpriteSlot::EnemySentinel; sz = 2.95f; shR = 1.05f; }
-        else if (e.kind == EnemyKind::AncientMakoGolem) { slot = SpriteSlot::EnemyGolem; sz = 5.4f; shR = 2.15f; }
+        int mode = 0;
+        if (e.kind == EnemyKind::GuardHound) { slot = SpriteSlot::EnemyHound; sz = 2.18f; shR = 0.95f; mode = 1; }
+        else if (e.kind == EnemyKind::MakoSentinel) { slot = SpriteSlot::EnemySentinel; sz = 2.98f; shR = 1.05f; }
+        else if (e.kind == EnemyKind::AncientMakoGolem) { slot = SpriteSlot::EnemyGolem; sz = 5.45f; shR = 2.15f; }
         if (!hasSprite(slot)) continue;
 
         Vec3 facing{std::sin(e.yaw), 0.0f, std::cos(e.yaw)};
         bool flip = dot(facing, camRight) < -0.15f;
-        float bob = std::fabs(std::sin(e.animPhase)) * 0.08f;
-        float tilt = e.staggered ? 0.18f : (e.hitFlash > 0.0f ? -0.12f : 0.0f);
+
+        SpriteAnimParams ea;
+        ea.animMode = mode;
+        ea.stridePhase = e.animPhase;
+        ea.speedNorm = e.speedNorm;
+        ea.attackArc = (e.attackTimer > 0.0f) ? (1.0f - clampf(e.attackTimer / 0.48f, 0.0f, 1.0f)) : 0.0f;
+        ea.leanRecoil = e.speedNorm * 0.14f - e.recoilSpring;
+        ea.hairWind = 0.22f + e.speedNorm * 0.75f;
+
+        float tilt = e.staggered ? (0.16f + std::sin(t * 14.0f) * 0.04f) : 0.0f;
         Vec3 tint = {1.0f, 1.0f, 1.0f};
         Vec3 emis = {0.0f, 0.0f, 0.0f};
         if (e.hitFlash > 0.0f) emis += Vec3(0.95f, 0.30f, 0.25f);
@@ -1320,10 +1872,11 @@ void Renderer::renderSpritesPass(const GameState& state) {
         if (e.chillTimer > 0.0f) tint = {0.72f, 0.92f, 1.18f};
         if (e.isBoss) emis += Vec3(0.04f, 0.14f, 0.12f);
 
-        push(slot, e.pos + Vec3(0, bob, 0), sz, sz, flip, tilt, tint, emis, 0.0f, shR, 0.54f);
+        // Grounded at e.pos (ZERO chess-piece vertical bounce — legs articulate inside the skeletal shader!)
+        push(slot, e.pos, sz, sz, flip, tilt, tint, emis, 0.0f, shR, 0.54f, ea);
     }
 
-    // 5. Customizable Hero Sprite!
+    // 5. Customizable Hero Sprite (Real Articulated Stride, Flowing Hair/Coat Physics, Unique Hair Color!)
     {
         const auto& p = state.player;
         WeaponClass wc = state.getEquippedWeaponClass();
@@ -1335,36 +1888,40 @@ void Renderer::renderSpritesPass(const GameState& state) {
         if (hasSprite(slot)) {
             float buildW = (p.profile.build == 1) ? 0.92f : (p.profile.build == 2 ? 1.08f : 1.0f);
             float buildH = (p.profile.build == 1) ? 0.96f : (p.profile.build == 2 ? 1.06f : 1.0f);
-            float baseSz = state.inCharacterCreator ? 2.45f : 2.55f;
+            float baseSz = state.inCharacterCreator ? 2.48f : 2.58f;
 
-            bool moving = (p.action == PlayerAction::Moving);
-            float bob = moving ? std::fabs(std::sin(p.animPhase)) * 0.11f : std::sin(t * 2.4f) * 0.02f;
             Vec3 facing{std::sin(p.yaw), 0.0f, std::cos(p.yaw)};
             bool flip = state.inCharacterCreator ? false : (dot(facing, camRight) < -0.15f);
 
-            float tilt = 0.0f;
-            if (p.swingTimer > 0.0f) {
-                float k = 1.0f - clampf(p.swingTimer / 0.45f, 0.0f, 1.0f);
-                tilt = std::sin(k * PI) * (flip ? 0.22f : -0.22f);
-            } else if (moving) {
-                tilt = std::sin(p.animPhase) * 0.045f;
-            }
+            SpriteAnimParams ha;
+            ha.animMode = 0;
+            ha.stridePhase = p.animPhase;
+            ha.speedNorm = state.inCharacterCreator ? 0.0f : p.speedNorm;
+            ha.attackArc = (p.swingTimer > 0.0f) ? (1.0f - clampf(p.swingTimer / 0.45f, 0.0f, 1.0f)) : 0.0f;
+            ha.leanRecoil = state.inCharacterCreator ? 0.0f : (p.leanSpring - p.recoilSpring);
+            ha.hairWind = state.inCharacterCreator
+                              ? (0.35f + 0.15f * std::sin(t * 2.1f))
+                              : (0.25f + p.speedNorm * 0.95f + 0.12f * std::sin(t * 2.4f));
 
-            // Outfit theme armor tint + Lifestream aura rim so Character Creator choices visibly personalize the HD Hero!
+            // Real selective Hair Color re-tinting on the HD hero!
+            Vec3 hairCol = GameState::getHairColor(p.profile.hairColorIdx);
+            ha.hairTint = hairCol;
+            ha.hairTintStrength = (p.profile.hairColorIdx == 0 && wc == WeaponClass::BusterSword) ? 0.0f : 0.72f;
+
             Vec3 accent = GameState::getOutfitAccent(p.profile.outfitIdx);
-            Vec3 auraCol = GameState::getHairColor(p.profile.hairColorIdx);
             Vec3 outfitTint = (p.profile.outfitIdx == 0)
                 ? Vec3(1.0f, 1.0f, 1.0f)
                 : lerp(Vec3(1.0f, 1.0f, 1.0f), accent * 0.55f + Vec3(0.58f), 0.36f);
-            Vec3 emis = p.hitFlash > 0.0f ? Vec3(0.9f, 0.22f, 0.20f) : auraCol * 0.07f;
+            Vec3 emis = p.hitFlash > 0.0f ? Vec3(0.9f, 0.22f, 0.20f) : Vec3(0.0f);
             if (p.equippedArmor == ItemId::MakoAegisArmor) emis += Vec3(0.04f, 0.14f, 0.16f);
 
-            push(slot, p.pos + Vec3(0, bob, 0), baseSz * buildW, baseSz * buildH, flip, tilt,
-                 outfitTint, emis, 0.0f, 0.80f * buildW, 0.56f);
+            // Grounded solidly at p.pos (ZERO artificial vertical hopping!)
+            push(slot, p.pos, baseSz * buildW, baseSz * buildH, flip, 0.0f,
+                 outfitTint, emis, 0.0f, 0.80f * buildW, 0.56f, ha);
         }
     }
 
-    // Pass A: Soft Ground Contact Shadows (grounds every single sprite into the 3D terrain!)
+    // Pass A: Soft Slope-Aligned Ground Contact Shadows
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
@@ -1376,7 +1933,7 @@ void Renderer::renderSpritesPass(const GameState& state) {
         drawContactShadow(s.pos, s.shadowR, s.shadowR * 0.78f, s.shadowOp);
     }
 
-    // Pass B: Sort all sprites back-to-front by camera distance and draw with 3D PBR lighting + fog!
+    // Pass B: Sort back-to-front by camera distance and draw with Skeletal Deformation + 3D PBR Lighting!
     std::sort(list.begin(), list.end(), [](const SpriteDraw& a, const SpriteDraw& b) {
         return a.distSq > b.distSq;
     });
@@ -1404,7 +1961,7 @@ void Renderer::renderSpritesPass(const GameState& state) {
     if (locCol >= 0) glUniform4fv(locCol, 8, colData);
 
     for (const auto& s : list) {
-        drawPbrSprite(s.slot, s.pos, s.w, s.h, s.flipX, s.tiltZ, s.tint, s.emissive, s.sway, t);
+        drawPbrSprite(s.slot, s.pos, s.w, s.h, s.flipX, s.tiltZ, s.tint, s.emissive, s.sway, t, s.anim);
     }
 
     glEnable(GL_CULL_FACE);
@@ -1414,6 +1971,7 @@ void Renderer::renderSpritesPass(const GameState& state) {
 
 void Renderer::renderSceneGeometry(const GameState& state) {
     renderCitadelStructures(state);
+    renderBridgeAndPier(state);
     renderAncientRuins(state);
     renderResourceNodes(state);
 
@@ -1437,82 +1995,266 @@ void Renderer::renderSceneGeometry(const GameState& state) {
 }
 
 // ============================================================================
-// World Architecture: Aetherbrook Citadel (Midgar-Meets-Medieval Fusion)
+// High-Definition Animated World Architecture (Spinning Turbines, Swinging Signs & Lanterns!)
 // ============================================================================
 
 void Renderer::renderCitadelStructures(const GameState& state) {
     float t = state.worldTime;
 
-    MaterialParams stone{MaterialTex::CobbleStone, {0.82f, 0.85f, 0.90f}, {0,0,0}, 0.12f, 0.78f, 2.0f, 0.9f, 0.12f};
-    MaterialParams steel{MaterialTex::ReactorSteel, {0.72f, 0.78f, 0.85f}, {0,0,0}, 0.82f, 0.34f, 1.5f, 1.0f, 0.25f};
-    MaterialParams timber{MaterialTex::TimberPlaster, {0.95f, 0.92f, 0.88f}, {0,0,0}, 0.05f, 0.78f, 2.0f, 0.85f, 0.08f};
-    MaterialParams roof{MaterialTex::CobbleStone, {0.20f, 0.25f, 0.34f}, {0,0,0}, 0.25f, 0.55f, 2.5f, 0.7f, 0.18f};
+    MaterialParams stone{MaterialTex::CobbleStone, {0.78f, 0.82f, 0.88f}, {0,0,0}, 0.14f, 0.76f, 2.2f, 0.95f, 0.14f};
+    MaterialParams darkStone{MaterialTex::CobbleStone, {0.42f, 0.46f, 0.54f}, {0,0,0}, 0.22f, 0.74f, 2.0f, 1.0f, 0.18f};
+    MaterialParams steel{MaterialTex::ReactorSteel, {0.68f, 0.74f, 0.82f}, {0,0,0}, 0.86f, 0.30f, 1.5f, 1.0f, 0.28f};
+    MaterialParams brass{MaterialTex::ReactorSteel, {0.86f, 0.70f, 0.36f}, {0.06f, 0.04f, 0.01f}, 0.88f, 0.26f, 1.2f, 0.8f, 0.35f};
+    MaterialParams timber{MaterialTex::TimberPlaster, {0.92f, 0.88f, 0.82f}, {0,0,0}, 0.05f, 0.78f, 2.2f, 0.85f, 0.08f};
+    MaterialParams darkBeam{MaterialTex::OrganicBark, {0.34f, 0.23f, 0.16f}, {0,0,0}, 0.06f, 0.84f, 2.0f, 0.95f, 0.08f};
+    MaterialParams roof{MaterialTex::CobbleStone, {0.18f, 0.24f, 0.34f}, {0,0,0}, 0.26f, 0.54f, 3.0f, 0.85f, 0.20f};
     MaterialParams makoGlow{MaterialTex::MakoCrystal, {0.25f, 1.0f, 0.88f}, {0.28f, 1.35f, 1.15f}, 0.2f, 0.2f, 1.0f, 0.6f, 0.5f};
+    MaterialParams warmWindow{MaterialTex::White, {1.0f, 0.78f, 0.40f}, {1.25f, 0.76f, 0.24f}, 0.0f, 0.25f, 1.0f, 0.0f, 0.2f};
 
-    // 1. CENTRAL MAKO REACTOR FOUNTAIN SPIRE at (0, 0) (fallback 3D geometry only if HD sprite not loaded)
-    if (!hasSprite(SpriteSlot::MakoSpire)) {
+    // 1. CENTRAL MAKO REACTOR FOUNTAIN — Animated Orbiting Lifestream Rings around HD Spire!
+    {
         float baseY = WorldTerrain::getHeight(0.0f, 0.0f);
-        drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.35f, 0}) * Mat4::scale({5.2f, 0.7f, 5.2f}), stone);
-        drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.72f, 0}) * Mat4::scale({4.3f, 0.18f, 4.3f}), makoGlow);
-        drawMesh(cylMesh_, Mat4::translate({0, baseY + 2.6f, 0}) * Mat4::scale({1.7f, 3.8f, 1.7f}), steel);
+        // Always draw subtle orbiting Lifestream energy rings & fountain basin rim glow!
+        drawMesh(ringMesh_, Mat4::translate({0, baseY + 0.10f, 0}) * Mat4::rotateY(t * 0.45f) * Mat4::scale({3.95f, 1.0f, 3.95f}), makoGlow);
+        drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.45f + std::sin(t * 2.0f) * 0.14f, 0})
+                             * Mat4::rotateY(t * 0.85f) * Mat4::rotateX(0.32f) * Mat4::scale(1.48f), brass);
+        drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.45f, 0})
+                             * Mat4::rotateY(-t * 1.25f) * Mat4::rotateZ(0.42f) * Mat4::scale(1.12f), makoGlow);
 
-        Mat4 coreM = Mat4::translate({0, baseY + 5.15f + std::sin(t * 2.1f) * 0.22f, 0})
-                   * Mat4::rotateY(t * 0.9f)
-                   * Mat4::scale({1.35f, 1.65f, 1.35f});
-        drawMesh(crystalMesh_, coreM, makoGlow);
-        drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.3f, 0}) * Mat4::rotateY(t * 0.75f) * Mat4::rotateX(0.35f) * Mat4::scale(1.65f), steel);
-        drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.3f, 0}) * Mat4::rotateY(-t * 1.15f) * Mat4::rotateZ(0.45f) * Mat4::scale(1.22f), makoGlow);
-
-        for (int i = 0; i < 4; ++i) {
-            float a = float(i) * PI * 0.5f + PI * 0.25f;
-            Vec3 pos = {std::cos(a) * 2.0f, baseY + 2.4f, std::sin(a) * 2.0f};
-            Mat4 m = Mat4::translate(pos) * Mat4::rotateY(-a) * Mat4::rotateZ(0.22f) * Mat4::scale({0.42f, 4.4f, 0.52f});
-            drawMesh(capsuleMesh_, m, steel);
+        if (!hasSprite(SpriteSlot::MakoSpire)) {
+            drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.35f, 0}) * Mat4::scale({5.2f, 0.7f, 5.2f}), stone);
+            drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.72f, 0}) * Mat4::scale({4.3f, 0.18f, 4.3f}), makoGlow);
+            drawMesh(cylMesh_, Mat4::translate({0, baseY + 2.6f, 0}) * Mat4::scale({1.7f, 3.8f, 1.7f}), steel);
+            Mat4 coreM = Mat4::translate({0, baseY + 5.15f + std::sin(t * 2.1f) * 0.22f, 0})
+                       * Mat4::rotateY(t * 0.9f) * Mat4::scale({1.35f, 1.65f, 1.35f});
+            drawMesh(crystalMesh_, coreM, makoGlow);
         }
     }
 
-    // 2. CID'S MAKO FORGE (West Town Quarter: -14, -9.5)
-    float fy = WorldTerrain::getHeight(-14.0f, -9.5f);
-    drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 1.2f, -9.5f}) * Mat4::scale({6.2f, 2.4f, 5.2f}), stone);
-    drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 3.4f, -9.5f}) * Mat4::scale({6.5f, 2.1f, 5.5f}), timber);
-    drawMesh(coneMesh_, Mat4::translate({-14.0f, fy + 5.7f, -9.5f}) * Mat4::rotateY(PI * 0.25f) * Mat4::scale({7.6f, 2.8f, 6.8f}), roof);
-    drawMesh(cylMesh_, Mat4::translate({-11.2f, fy + 3.8f, -7.8f}) * Mat4::scale({0.85f, 5.6f, 0.85f}), steel);
-    drawMesh(torusMesh_, Mat4::translate({-11.2f, fy + 5.8f, -7.8f}) * Mat4::scale({0.52f, 0.52f, 0.52f}), steel);
-    drawMesh(boxMesh_, Mat4::translate({-13.2f, fy + 1.05f, -6.88f}) * Mat4::scale({1.85f, 1.55f, 0.28f}), steel);
-    MaterialParams furnaceGlow{MaterialTex::MakoCrystal, {1.0f, 0.44f, 0.12f}, {1.5f, 0.52f, 0.12f}, 0.0f, 0.4f, 1.0f, 0.4f, 0.0f};
-    drawMesh(boxMesh_, Mat4::translate({-13.2f, fy + 0.95f, -6.80f}) * Mat4::scale({1.35f, 1.15f, 0.22f}), furnaceGlow);
+    // 2. CID'S HIGH-DEFINITION ANIMATED MAKO FORGE (-14, -9.5)
+    //    Includes stone foundation plinth, timber framing beams, warm mullioned windows,
+    //    pitched gable roof, spinning Mako-iron gear turbine, and wind-swinging Forge Sign!
+    {
+        float fy = WorldTerrain::getHeight(-14.0f, -9.5f);
+        // Tiered stone foundation + corner masonry quoins
+        drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 0.35f, -9.5f}) * Mat4::scale({6.7f, 0.7f, 5.7f}), darkStone);
+        drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 1.45f, -9.5f}) * Mat4::scale({6.1f, 2.1f, 5.1f}), stone);
+        // Timber-framed upper story with overhanging jetty
+        drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 3.45f, -9.5f}) * Mat4::scale({6.55f, 2.0f, 5.55f}), timber);
+        // Dark carved corner timber posts & crossbeams
+        const float cx[2] = {-17.25f, -10.75f};
+        const float cz[2] = {-12.25f, -6.75f};
+        for (int ix = 0; ix < 2; ++ix) {
+            for (int iz = 0; iz < 2; ++iz) {
+                drawMesh(boxMesh_, Mat4::translate({cx[ix], fy + 2.4f, cz[iz]}) * Mat4::scale({0.34f, 4.4f, 0.34f}), darkBeam);
+            }
+        }
+        drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 2.5f, -6.72f}) * Mat4::scale({6.7f, 0.24f, 0.24f}), darkBeam);
+        drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 4.45f, -6.72f}) * Mat4::scale({6.8f, 0.26f, 0.26f}), darkBeam);
 
-    // 3. AETHERBROOK WATCHTOWER (East Town Quarter: 14, -9.5)
-    float wy = WorldTerrain::getHeight(14.0f, -9.5f);
-    drawMesh(cylMesh_, Mat4::translate({14.0f, wy + 3.6f, -9.5f}) * Mat4::scale({4.4f, 7.2f, 4.4f}), stone);
-    drawMesh(cylMesh_, Mat4::translate({14.0f, wy + 7.4f, -9.5f}) * Mat4::scale({5.2f, 0.9f, 5.2f}), steel);
-    drawMesh(coneMesh_, Mat4::translate({14.0f, wy + 9.4f, -9.5f}) * Mat4::scale({5.4f, 3.2f, 5.4f}), roof);
-    drawMesh(sphereMesh_, Mat4::translate({14.0f, wy + 8.1f, -7.2f}) * Mat4::scale(0.85f), makoGlow);
+        // Warm glowing mullioned windows on front upper story
+        for (float wx : {-15.4f, -12.6f}) {
+            drawMesh(boxMesh_, Mat4::translate({wx, fy + 3.45f, -6.70f}) * Mat4::scale({1.15f, 1.05f, 0.14f}), darkBeam);
+            drawMesh(boxMesh_, Mat4::translate({wx, fy + 3.45f, -6.66f}) * Mat4::scale({0.88f, 0.80f, 0.10f}), warmWindow);
+        }
 
-    // 4. ORNATE MIDGAR-VICTORIAN MAKO STREET LANTERNS
+        // Pitched shingled dual-slope gabled roof + ridge beam + steel dormer vents
+        drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 5.25f, -11.0f}) * Mat4::rotateX(-0.56f) * Mat4::scale({7.3f, 0.26f, 4.1f}), roof);
+        drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 5.25f,  -8.0f}) * Mat4::rotateX( 0.56f) * Mat4::scale({7.3f, 0.26f, 4.1f}), roof);
+        drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 6.32f,  -9.5f}) * Mat4::scale({7.45f, 0.34f, 0.36f}), darkBeam);
+
+        // Tall riveted stone & steel chimney stack (smoke & embers rise from top!)
+        drawMesh(boxMesh_, Mat4::translate({-11.2f, fy + 3.2f, -7.8f}) * Mat4::scale({1.15f, 6.4f, 1.15f}), darkStone);
+        drawMesh(cylMesh_, Mat4::translate({-11.2f, fy + 6.5f, -7.8f}) * Mat4::scale({0.90f, 0.85f, 0.90f}), steel);
+        drawMesh(torusMesh_, Mat4::translate({-11.2f, fy + 6.7f, -7.8f}) * Mat4::scale({0.58f, 0.58f, 0.58f}), brass);
+
+        // Roaring flickering Forge Hearth arch
+        float firePulse = 0.85f + 0.22f * std::sin(t * 13.0f);
+        drawMesh(boxMesh_, Mat4::translate({-13.6f, fy + 1.10f, -6.88f}) * Mat4::scale({2.15f, 1.75f, 0.36f}), steel);
+        MaterialParams furnaceGlow{MaterialTex::MakoCrystal, {1.0f, 0.44f, 0.12f},
+                                   {1.7f * firePulse, 0.62f * firePulse, 0.14f}, 0.0f, 0.35f, 1.0f, 0.4f, 0.0f};
+        drawMesh(boxMesh_, Mat4::translate({-13.6f, fy + 0.98f, -6.78f}) * Mat4::scale({1.45f, 1.25f, 0.24f}), furnaceGlow);
+
+        // ANIMATED SPINNING MAKO-IRON TURBINE WHEEL mounted on Forge East Wall!
+        Mat4 wheelRoot = Mat4::translate({-10.65f, fy + 2.05f, -9.5f}) * Mat4::rotateX(t * 1.45f);
+        drawMesh(torusMesh_, wheelRoot * Mat4::rotateY(PI * 0.5f) * Mat4::scale(1.45f), steel);
+        drawMesh(cylMesh_,   wheelRoot * Mat4::rotateZ(PI * 0.5f) * Mat4::scale({0.55f, 0.45f, 0.55f}), brass);
+        for (int i = 0; i < 6; ++i) {
+            float a = float(i) * (PI / 3.0f);
+            drawMesh(boxMesh_, wheelRoot * Mat4::rotateX(a) * Mat4::scale({0.18f, 2.9f, 0.22f}), darkBeam);
+        }
+        drawMesh(sphereMesh_, Mat4::translate({-10.50f, fy + 2.05f, -9.5f}) * Mat4::scale(0.42f), makoGlow);
+
+        // PENDULUM WIND-SWINGING HANGING FORGE SIGN outside front porch!
+        float signSwing = std::sin(t * 2.2f) * 0.16f + std::sin(t * 4.7f) * 0.04f;
+        Mat4 bracket = Mat4::translate({-11.2f, fy + 2.95f, -6.3f});
+        drawMesh(boxMesh_, bracket * Mat4::scale({0.10f, 0.10f, 1.15f}), steel);
+        Mat4 signM = bracket * Mat4::translate({0.0f, -0.05f, 0.45f}) * Mat4::rotateX(signSwing);
+        drawMesh(boxMesh_, signM * Mat4::translate({0.0f, -0.45f, 0.0f}) * Mat4::scale({0.95f, 0.62f, 0.10f}), darkBeam);
+        drawMesh(boxMesh_, signM * Mat4::translate({0.0f, -0.45f, 0.0f}) * Mat4::scale({0.78f, 0.44f, 0.13f}), brass);
+    }
+
+    // 3. AETHERBROOK HIGH-DEFINITION WATCHTOWER (14, -9.5)
+    //    Includes 4 stone buttresses, crenellated battlements, glowing arched windows,
+    //    and a continuously rotating arcane brass/Mako beacon gyroscope at the spire!
+    {
+        float wy = WorldTerrain::getHeight(14.0f, -9.5f);
+        // Tapered stone keep + 4 corner masonry buttresses
+        drawMesh(cylMesh_, Mat4::translate({14.0f, wy + 3.6f, -9.5f}) * Mat4::scale({4.4f, 7.2f, 4.4f}), stone);
+        for (int i = 0; i < 4; ++i) {
+            float a = float(i) * PI * 0.5f + PI * 0.25f;
+            Vec3 bp = {14.0f + std::cos(a) * 2.25f, wy + 2.4f, -9.5f + std::sin(a) * 2.25f};
+            drawMesh(boxMesh_, Mat4::translate(bp) * Mat4::rotateY(-a) * Mat4::scale({0.95f, 4.8f, 0.85f}), darkStone);
+        }
+        // Glowing arched watchtower windows
+        for (float h : {2.6f, 5.1f}) {
+            drawMesh(boxMesh_, Mat4::translate({14.0f, wy + h, -7.26f}) * Mat4::scale({0.72f, 1.25f, 0.18f}), darkStone);
+            drawMesh(boxMesh_, Mat4::translate({14.0f, wy + h, -7.20f}) * Mat4::scale({0.46f, 0.96f, 0.14f}), warmWindow);
+        }
+        // Overhanging battlement deck + 8 crenellated stone merlons
+        drawMesh(cylMesh_, Mat4::translate({14.0f, wy + 7.35f, -9.5f}) * Mat4::scale({5.4f, 0.85f, 5.4f}), darkStone);
+        for (int i = 0; i < 8; ++i) {
+            float a = float(i) / 8.0f * TWO_PI;
+            Vec3 mp = {14.0f + std::cos(a) * 2.52f, wy + 8.1f, -9.5f + std::sin(a) * 2.52f};
+            drawMesh(boxMesh_, Mat4::translate(mp) * Mat4::rotateY(-a) * Mat4::scale({0.62f, 0.85f, 0.92f}), stone);
+        }
+        // Steep gothic slate spire
+        drawMesh(coneMesh_, Mat4::translate({14.0f, wy + 9.65f, -9.5f}) * Mat4::scale({4.6f, 3.3f, 4.6f}), roof);
+
+        // ANIMATED ROTATING MAKO BEACON GYROSCOPE & RADAR VANES atop the Watchtower!
+        Vec3 spireTop = {14.0f, wy + 11.75f, -9.5f};
+        drawMesh(sphereMesh_, Mat4::translate(spireTop) * Mat4::scale(0.68f), makoGlow);
+        drawMesh(torusMesh_, Mat4::translate(spireTop) * Mat4::rotateY(t * 1.15f) * Mat4::rotateX(0.45f) * Mat4::scale(1.35f), brass);
+        drawMesh(torusMesh_, Mat4::translate(spireTop) * Mat4::rotateY(-t * 1.65f) * Mat4::rotateZ(0.55f) * Mat4::scale(0.95f), makoGlow);
+    }
+
+    // 4. ORNATE MIDGAR-VICTORIAN MAKO STREET LANTERNS (with Wind-Swinging Pendulum Cages!)
     const Vec2 lanterns[] = {
         {-5.2f, 6.5f}, {5.2f, 6.5f}, {-5.2f, -6.5f}, {5.2f, -6.5f},
         {-11.5f, 2.5f}, {11.5f, 2.5f}, {-3.8f, -18.0f}, {3.8f, -18.0f}
     };
-    for (auto l : lanterns) {
+    for (int i = 0; i < 8; ++i) {
+        auto l = lanterns[i];
         float ly = WorldTerrain::getHeight(l.x, l.y);
         float faceIn = std::atan2(-l.x, -l.y) - PI * 0.5f;
         Mat4 lm = Mat4::translate({l.x, ly, l.y}) * Mat4::rotateY(faceIn);
         drawMesh(lanternMesh_, lm, steel);
-        drawMesh(sphereMesh_, lm * Mat4::translate({0.52f, 3.25f, 0.0f}) * Mat4::scale(0.36f), makoGlow);
+
+        // Hanging glass Mako orb swings gently like a wind pendulum!
+        float swing = std::sin(t * 2.3f + float(i) * 1.1f) * 0.14f;
+        Mat4 cage = lm * Mat4::translate({0.52f, 3.48f, 0.0f}) * Mat4::rotateZ(swing);
+        drawMesh(cylMesh_,    cage * Mat4::translate({0.0f, -0.14f, 0.0f}) * Mat4::scale({0.06f, 0.24f, 0.06f}), steel);
+        drawMesh(sphereMesh_, cage * Mat4::translate({0.0f, -0.32f, 0.0f}) * Mat4::scale(0.35f), makoGlow);
+    }
+}
+
+void Renderer::renderBridgeAndPier(const GameState& state) {
+    float t = state.worldTime;
+    MaterialParams stone{MaterialTex::CobbleStone, {0.72f, 0.76f, 0.82f}, {0,0,0}, 0.16f, 0.78f, 2.0f, 0.95f, 0.16f};
+    MaterialParams steel{MaterialTex::ReactorSteel, {0.56f, 0.62f, 0.70f}, {0,0,0}, 0.88f, 0.28f, 1.5f, 1.0f, 0.30f};
+    MaterialParams brass{MaterialTex::ReactorSteel, {0.86f, 0.70f, 0.36f}, {0.05f, 0.03f, 0.0f}, 0.88f, 0.26f, 1.2f, 0.8f, 0.35f};
+    MaterialParams woodPlank{MaterialTex::OrganicBark, {0.48f, 0.34f, 0.22f}, {0,0,0}, 0.05f, 0.84f, 2.2f, 0.95f, 0.10f};
+    MaterialParams woodDark{MaterialTex::OrganicBark, {0.32f, 0.21f, 0.14f}, {0,0,0}, 0.06f, 0.88f, 2.0f, 0.95f, 0.08f};
+    MaterialParams makoGlow{MaterialTex::MakoCrystal, {0.25f, 1.0f, 0.88f}, {0.28f, 1.35f, 1.15f}, 0.2f, 0.2f, 1.0f, 0.6f, 0.5f};
+
+    // 1. GRAND ARCHED MIDGAR-MEDIEVAL BRIDGE spanning the Luminous River (x: 13.5..36.5, z: 9.6..14.0)
+    const float bx0 = 13.5f, bx1 = 36.5f, bzCenter = 11.8f;
+    const int plankCount = 26;
+    for (int i = 0; i < plankCount; ++i) {
+        float u = (float(i) + 0.5f) / float(plankCount);
+        float px = lerpf(bx0, bx1, u);
+        float arch = std::sin(u * PI);
+        float py = 0.28f + arch * 1.48f;
+        float slope = std::cos(u * PI) * (1.48f * PI / (bx1 - bx0));
+        float tilt = std::atan(slope);
+
+        // Raised individual weathered timber deck planks
+        Mat4 pm = Mat4::translate({px, py - 0.08f, bzCenter}) * Mat4::rotateZ(tilt);
+        drawMesh(boxMesh_, pm * Mat4::scale({0.78f, 0.16f, 4.35f}), (i % 2 == 0) ? woodPlank : woodDark);
+
+        // Twin steel arch stringer girders underneath deck
+        drawMesh(boxMesh_, pm * Mat4::translate({0.0f, -0.22f, -1.95f}) * Mat4::scale({0.95f, 0.28f, 0.24f}), steel);
+        drawMesh(boxMesh_, pm * Mat4::translate({0.0f, -0.22f,  1.95f}) * Mat4::scale({0.95f, 0.28f, 0.24f}), steel);
+
+        // Riveted iron railing handrails following the arch curve
+        drawMesh(boxMesh_, pm * Mat4::translate({0.0f, 0.95f, -2.05f}) * Mat4::scale({0.95f, 0.12f, 0.14f}), steel);
+        drawMesh(boxMesh_, pm * Mat4::translate({0.0f, 0.95f,  2.05f}) * Mat4::scale({0.95f, 0.12f, 0.14f}), steel);
+        drawMesh(boxMesh_, pm * Mat4::translate({0.0f, 0.48f, -2.05f}) * Mat4::scale({0.95f, 0.08f, 0.10f}), brass);
+        drawMesh(boxMesh_, pm * Mat4::translate({0.0f, 0.48f,  2.05f}) * Mat4::scale({0.95f, 0.08f, 0.10f}), brass);
     }
 
-    // 5. LUMINOUS RIVER WOODEN FISHING PIER
-    MaterialParams woodPlank{MaterialTex::OrganicBark, {0.48f, 0.34f, 0.22f}, {0,0,0}, 0.05f, 0.85f, 2.0f, 0.9f, 0.08f};
-    float pierY = WorldTerrain::WATER_LEVEL + 0.38f;
-    drawMesh(boxMesh_, Mat4::translate({20.5f, pierY, 19.5f}) * Mat4::scale({12.0f, 0.25f, 4.2f}), woodPlank);
-    for (float px = 15.5f; px <= 26.0f; px += 3.4f) {
-        drawMesh(cylMesh_, Mat4::translate({px, pierY - 0.7f, 17.6f}) * Mat4::scale({0.32f, 2.1f, 0.32f}), woodPlank);
-        drawMesh(cylMesh_, Mat4::translate({px, pierY - 0.7f, 21.4f}) * Mat4::scale({0.32f, 2.1f, 0.32f}), woodPlank);
+    // 5 Heavy Stone Arch Piers & Steel Suspension Pylons with Swinging Bridge Lanterns!
+    const float pierUs[5] = {0.02f, 0.26f, 0.50f, 0.74f, 0.98f};
+    for (int i = 0; i < 5; ++i) {
+        float u = pierUs[i];
+        float px = lerpf(bx0, bx1, u);
+        float py = 0.28f + std::sin(u * PI) * 1.48f;
+        bool isTower = (i == 0 || i == 2 || i == 4);
+
+        // Submerged stone support piers reaching down into the riverbed
+        drawMesh(boxMesh_, Mat4::translate({px, py - 1.45f, bzCenter - 1.95f}) * Mat4::scale({1.05f, 2.9f, 0.95f}), stone);
+        drawMesh(boxMesh_, Mat4::translate({px, py - 1.45f, bzCenter + 1.95f}) * Mat4::scale({1.05f, 2.9f, 0.95f}), stone);
+
+        // Vertical steel railing posts & ornate bridge lamps
+        float postH = isTower ? 3.2f : 1.35f;
+        for (float side : {-2.05f, 2.05f}) {
+            drawMesh(cylMesh_, Mat4::translate({px, py + postH * 0.5f, bzCenter + side}) * Mat4::scale({0.26f, postH, 0.26f}), steel);
+            if (isTower) {
+                // Overhead cross-arch brace + wind-swinging Mako bridge lantern!
+                float swing = std::sin(t * 2.5f + float(i) * 1.4f + side) * 0.16f;
+                Mat4 lampAnchor = Mat4::translate({px, py + postH - 0.15f, bzCenter + side * 0.82f}) * Mat4::rotateZ(swing);
+                drawMesh(cylMesh_, lampAnchor * Mat4::translate({0, -0.18f, 0}) * Mat4::scale({0.06f, 0.32f, 0.06f}), brass);
+                drawMesh(sphereMesh_, lampAnchor * Mat4::translate({0, -0.40f, 0}) * Mat4::scale(0.34f), makoGlow);
+            }
+        }
+        if (isTower) {
+            drawMesh(boxMesh_, Mat4::translate({px, py + postH, bzCenter}) * Mat4::scale({0.28f, 0.26f, 4.35f}), steel);
+            drawMesh(crystalMesh_, Mat4::translate({px, py + postH + 0.45f, bzCenter}) * Mat4::scale(0.32f), makoGlow);
+        }
     }
-    Mat4 pierLamp = Mat4::translate({26.0f, pierY, 17.6f});
-    drawMesh(lanternMesh_, pierLamp * Mat4::scale(0.85f), steel);
-    drawMesh(sphereMesh_, pierLamp * Mat4::translate({0.44f, 2.75f, 0.0f}) * Mat4::scale(0.32f), makoGlow);
+
+    // 2. HIGH-DEFINITION LUMINOUS RIVER FISHING PIER (individual planks, bollards, swaying lamp!)
+    float pierY = WorldTerrain::WATER_LEVEL + 0.42f;
+    for (int i = 0; i < 16; ++i) {
+        float px = 14.8f + float(i) * 0.74f;
+        drawMesh(boxMesh_, Mat4::translate({px, pierY, 19.5f}) * Mat4::scale({0.66f, 0.18f, 4.3f}), (i % 2 == 0) ? woodPlank : woodDark);
+    }
+    drawMesh(boxMesh_, Mat4::translate({20.5f, pierY - 0.16f, 17.75f}) * Mat4::scale({12.2f, 0.20f, 0.24f}), woodDark);
+    drawMesh(boxMesh_, Mat4::translate({20.5f, pierY - 0.16f, 21.25f}) * Mat4::scale({12.2f, 0.20f, 0.24f}), woodDark);
+    for (float px = 15.2f; px <= 26.2f; px += 2.75f) {
+        drawMesh(cylMesh_, Mat4::translate({px, pierY - 0.55f, 17.55f}) * Mat4::scale({0.34f, 2.35f, 0.34f}), woodDark);
+        drawMesh(cylMesh_, Mat4::translate({px, pierY - 0.55f, 21.45f}) * Mat4::scale({0.34f, 2.35f, 0.34f}), woodDark);
+        // Iron mooring rings at top of pier bollards
+        drawMesh(torusMesh_, Mat4::translate({px, pierY + 0.48f, 17.55f}) * Mat4::scale(0.18f), steel);
+        drawMesh(torusMesh_, Mat4::translate({px, pierY + 0.48f, 21.45f}) * Mat4::scale(0.18f), steel);
+    }
+    Mat4 pierLamp = Mat4::translate({26.0f, pierY, 17.55f});
+    drawMesh(lanternMesh_, pierLamp * Mat4::scale(0.88f), steel);
+    float pierSwing = std::sin(t * 2.6f) * 0.15f;
+    drawMesh(sphereMesh_, pierLamp * Mat4::translate({0.44f, 2.95f, 0.0f}) * Mat4::rotateZ(pierSwing) * Mat4::translate({0, -0.22f, 0}) * Mat4::scale(0.32f), makoGlow);
+
+    // 3. BUOYANT WOODEN FISHING SKIFF BOAT pitching & rolling smoothly on the live river waves!
+    {
+        float boatX = 28.4f, boatZ = 22.8f;
+        float waveHeave = std::sin(t * 1.9f + 0.8f) * 0.10f + std::cos(t * 2.7f) * 0.04f;
+        float wavePitch = std::cos(t * 1.9f + 0.8f) * 0.08f;
+        float waveRoll  = std::sin(t * 2.3f + 0.3f) * 0.11f;
+        Mat4 boat = Mat4::translate({boatX, WorldTerrain::WATER_LEVEL + 0.14f + waveHeave, boatZ})
+                  * Mat4::rotateY(0.55f + std::sin(t * 0.7f) * 0.06f)
+                  * Mat4::rotateX(wavePitch)
+                  * Mat4::rotateZ(waveRoll);
+        // Sculpted bottom hull + pointed bow & stern prow + raised wooden gunwales
+        drawMesh(boxMesh_, boat * Mat4::translate({0.0f, 0.02f, 0.0f}) * Mat4::scale({2.4f, 0.18f, 1.12f}), woodDark);
+        drawMesh(boxMesh_, boat * Mat4::translate({0.0f, 0.28f, -0.58f}) * Mat4::rotateX(-0.22f) * Mat4::scale({2.6f, 0.42f, 0.12f}), woodPlank);
+        drawMesh(boxMesh_, boat * Mat4::translate({0.0f, 0.28f,  0.58f}) * Mat4::rotateX( 0.22f) * Mat4::scale({2.6f, 0.42f, 0.12f}), woodPlank);
+        drawMesh(coneMesh_, boat * Mat4::translate({1.62f, 0.24f, 0.0f}) * Mat4::rotateZ(-PI * 0.5f) * Mat4::scale({1.15f, 1.05f, 1.25f}), woodDark);
+        drawMesh(coneMesh_, boat * Mat4::translate({-1.52f, 0.22f, 0.0f}) * Mat4::rotateZ( PI * 0.5f) * Mat4::scale({1.10f, 0.85f, 1.20f}), woodDark);
+        // Wooden rowing benches + upright brass bow lantern post
+        drawMesh(boxMesh_, boat * Mat4::translate({-0.42f, 0.34f, 0.0f}) * Mat4::scale({0.32f, 0.08f, 1.15f}), woodPlank);
+        drawMesh(boxMesh_, boat * Mat4::translate({ 0.45f, 0.34f, 0.0f}) * Mat4::scale({0.32f, 0.08f, 1.15f}), woodPlank);
+        drawMesh(cylMesh_, boat * Mat4::translate({1.35f, 0.62f, 0.0f}) * Mat4::scale({0.07f, 0.72f, 0.07f}), steel);
+        drawMesh(sphereMesh_, boat * Mat4::translate({1.35f, 1.02f, 0.0f}) * Mat4::scale(0.24f), makoGlow);
+    }
 }
 
 void Renderer::renderAncientRuins(const GameState& state) {
@@ -1736,7 +2478,11 @@ void Renderer::renderPlayer(const GameState& state) {
 void Renderer::renderNpc(const Npc& npc, float time) {
     MaterialParams goldMarker{MaterialTex::White, {1.0f, 0.88f, 0.25f}, {1.2f, 0.92f, 0.18f}, 0.4f, 0.2f, 1.0f, 0.0f, 0.5f};
 
-    if (!hasSprite(SpriteSlot::NpcWarden)) {
+    SpriteSlot npcSlot = SpriteSlot::NpcWarden;
+    if (npc.id == 2 && hasSprite(SpriteSlot::NpcCaptain)) npcSlot = SpriteSlot::NpcCaptain;
+    else if (npc.id == 3 && hasSprite(SpriteSlot::NpcSage)) npcSlot = SpriteSlot::NpcSage;
+
+    if (!hasSprite(npcSlot)) {
         float bob = std::sin(time * 2.2f + float(npc.id)) * 0.02f;
         Mat4 root = Mat4::translate(npc.pos + Vec3(0, bob, 0)) * Mat4::rotateY(npc.yaw);
 
@@ -1759,7 +2505,7 @@ void Renderer::renderNpc(const Npc& npc, float time) {
         drawMesh(hairMeshes_[static_cast<size_t>(npcHair)], head, hair);
     }
 
-    float markerY = hasSprite(SpriteSlot::NpcWarden) ? 2.55f : 2.25f;
+    float markerY = hasSprite(npcSlot) ? 2.58f : 2.25f;
     Mat4 qm = Mat4::translate(npc.pos + Vec3(0, markerY + std::sin(time * 3.5f + float(npc.id)) * 0.12f, 0))
             * Mat4::rotateY(time * 2.0f) * Mat4::scale({0.24f, 0.34f, 0.24f});
     drawMesh(crystalMesh_, qm, goldMarker);
@@ -1789,7 +2535,6 @@ void Renderer::renderEnemy(const Enemy& e, float time) {
         drawMesh(capsuleMesh_, root * Mat4::translate({0, 1.52f, 0.29f}) * Mat4::rotateZ(1.57f) * Mat4::scale({0.09f, 0.24f, 0.09f}), redOptic);
         drawMesh(crystalMesh_, root * Mat4::translate({0.42f, 1.05f, 0.35f}) * Mat4::rotateX(1.1f + stride * 0.5f) * Mat4::scale(0.55f), makoCore);
     } else if (e.kind == EnemyKind::GuardHound) {
-        // Sleek biomechanical Shinra Hound
         drawMesh(capsuleMesh_, root * Mat4::translate({0, 0.78f, 0}) * Mat4::rotateX(1.57f) * Mat4::scale({0.55f, 1.25f, 0.48f}), darkMetal);
         drawMesh(capsuleMesh_, root * Mat4::translate({0, 0.96f, 0.64f}) * Mat4::rotateX(1.35f) * Mat4::scale({0.34f, 0.52f, 0.32f}), darkMetal);
         drawMesh(capsuleMesh_, root * Mat4::translate({0, 1.00f, 0.88f}) * Mat4::rotateZ(1.57f) * Mat4::scale({0.10f, 0.26f, 0.10f}), redOptic);
@@ -1812,7 +2557,6 @@ void Renderer::renderEnemy(const Enemy& e, float time) {
         drawMesh(cylMesh_,     root * Mat4::translate({0.58f, 1.6f, 0.3f}) * Mat4::rotateX(0.35f) * Mat4::scale({0.10f, 2.6f, 0.10f}), darkMetal);
         drawMesh(crystalMesh_, root * Mat4::translate({0.58f, 2.6f, 0.65f}) * Mat4::rotateX(0.35f) * Mat4::scale({0.45f, 0.7f, 0.45f}), makoCore);
     } else {
-        // BOSS: ANCIENT MAKO GOLEM (Sculpted Colossus + Rotating Reactor Torus + Orbiting Crystals!)
         float hover = std::sin(time * 2.2f) * 0.14f;
         MaterialParams golemStone{MaterialTex::CobbleStone, {0.30f, 0.36f, 0.44f}, flash, 0.44f, 0.56f, 2.0f, 1.0f, 0.38f};
 
@@ -1837,17 +2581,41 @@ void Renderer::renderEnemy(const Enemy& e, float time) {
 }
 
 // ============================================================================
-// Dramatic 3D Spell VFX, Slash Trails, Lock-On Rings, and Lifestream Motes
+// Dramatic 3D Spell VFX, Slash Trails, Physics Particles & Lifestream Motes
 // ============================================================================
 
 void Renderer::renderVfxAndMotes(const GameState& state) {
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE); // Additive glow for FF7 Remake energy feel!
     glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE);
 
     vfxShader_.use();
     vfxShader_.setMat4("uVP", vpMat_);
+
+    // 0. Alpha-blended Physics Particles (Footstep Dust, Chimney Smoke, Falling Leaves!)
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    for (const auto& pt : particles_) {
+        if (pt.additive) continue;
+        float k = clampf(pt.age / std::max(0.01f, pt.lifetime), 0.0f, 1.0f);
+        float alpha = std::sin(k * PI) * 0.72f;
+        float sc = pt.size * (pt.gravity < 0.0f ? (0.85f + k * 1.35f) : (1.0f - k * 0.35f));
+        vfxShader_.setMat4("uModel", Mat4::translate(pt.pos) * Mat4::scale(sc));
+        vfxShader_.setVec4("uColorAlpha", {pt.color.x, pt.color.y, pt.color.z, alpha});
+        sphereMesh_.draw();
+    }
+
+    // Switch to Additive Glow for Spells, Embers, Fountain Mist, Lock-on Rings & Lifestream Motes
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+
+    for (const auto& pt : particles_) {
+        if (!pt.additive) continue;
+        float k = clampf(pt.age / std::max(0.01f, pt.lifetime), 0.0f, 1.0f);
+        float alpha = std::sin(k * PI) * 0.85f;
+        float sc = pt.size * (1.0f - k * 0.45f);
+        vfxShader_.setMat4("uModel", Mat4::translate(pt.pos) * Mat4::scale(sc));
+        vfxShader_.setVec4("uColorAlpha", {pt.color.x, pt.color.y, pt.color.z, alpha});
+        sphereMesh_.draw();
+    }
 
     // 1. Enemy Target Lock-On Ring
     if (state.player.targetEnemyId != -1) {
@@ -1905,7 +2673,6 @@ void Renderer::renderVfxAndMotes(const GameState& state) {
             vfxShader_.setMat4("uModel", m);
             vfxShader_.setVec4("uColorAlpha", {1.0f, 0.98f, 0.48f, alpha});
             cylMesh_.draw();
-            // Ground shock ring
             float sr = lerpf(0.5f, 3.5f, k);
             vfxShader_.setMat4("uModel", Mat4::translate(v.endPos) * Mat4::scale({sr, 1.0f, sr}));
             vfxShader_.setVec4("uColorAlpha", {0.95f, 0.92f, 0.35f, alpha});
@@ -1919,7 +2686,6 @@ void Renderer::renderVfxAndMotes(const GameState& state) {
             vfxShader_.setMat4("uModel", Mat4::translate(v.startPos + Vec3(0, h * 0.5f, 0)) * Mat4::scale({sc * 0.65f, 1.0f, sc * 0.65f}));
             ringMesh_.draw();
         } else if (v.kind == VfxKind::CrossSlash) {
-            // Iconic FF7 Limit Break Cross-Slash intersecting energy blades!
             for (int i = 0; i < 3; ++i) {
                 float rot = float(i) * 1.05f + 0.4f;
                 Mat4 m = Mat4::translate(v.startPos) * Mat4::rotateY(state.worldTime * 4.0f + rot)

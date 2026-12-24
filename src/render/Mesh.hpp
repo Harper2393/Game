@@ -66,7 +66,10 @@ namespace MeshFactory {
     Mesh createStreetLantern();
 
     Mesh createTerrain(int gridRes = 128);
-    Mesh createWaterPlane(int gridRes = 40);
+    Mesh createWaterPlane(int gridRes = 72);
+    Mesh createSubdividedSpriteGrid(int cols = 20, int rows = 24);
+    Mesh createGrassField();
+    Mesh createBannerCloth(float width = 0.85f, float height = 3.2f, int segsX = 8, int segsY = 14);
     Mesh createFullscreenQuad();
 }
 

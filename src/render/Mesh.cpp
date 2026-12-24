@@ -835,13 +835,154 @@ Mesh createWaterPlane(int gridRes) {
         for (int gx = 0; gx <= gridRes; ++gx) {
             float tx = float(gx) / float(gridRes);
             float x = lerpf(minX, maxX, tx);
-            v.push_back({{x, y, z}, {0, 1, 0}, {tx * 8.0f, tz * 8.0f}, {0.10f, 0.45f, 0.56f}});
+            float terrainY = WorldTerrain::getHeight(x, z);
+            float depth = clampf((y - terrainY) / 2.2f, 0.0f, 1.0f);
+            v.push_back({{x, y, z}, {0, 1, 0}, {tx * 10.0f, tz * 10.0f}, {depth, 0.45f, 0.56f}});
         }
     }
     int stride = gridRes + 1;
     for (int gz = 0; gz < gridRes; ++gz) {
         for (int gx = 0; gx < gridRes; ++gx) {
             uint32_t a = static_cast<uint32_t>(gz * stride + gx);
+            uint32_t b = a + static_cast<uint32_t>(stride);
+            idx.insert(idx.end(), {a, b, a + 1, a + 1, b, b + 1});
+        }
+    }
+    Mesh m; m.upload(v, idx); return m;
+}
+
+Mesh createSubdividedSpriteGrid(int cols, int rows) {
+    std::vector<Vertex> v;
+    std::vector<uint32_t> idx;
+    v.reserve(static_cast<size_t>((cols + 1) * (rows + 1)));
+    idx.reserve(static_cast<size_t>(cols * rows * 6));
+    for (int r = 0; r <= rows; ++r) {
+        float fy = float(r) / float(rows); // 0 at bottom (feet), 1 at top (head/crown)
+        for (int c = 0; c <= cols; ++c) {
+            float fx = float(c) / float(cols); // 0..1
+            float px = fx - 0.5f;              // -0.5..0.5
+            v.push_back({{px, fy, 0.0f}, {0, 0, 1}, {fx, 1.0f - fy}, {1, 1, 1}});
+        }
+    }
+    int stride = cols + 1;
+    for (int r = 0; r < rows; ++r) {
+        for (int c = 0; c < cols; ++c) {
+            uint32_t a = static_cast<uint32_t>(r * stride + c);
+            uint32_t b = a + static_cast<uint32_t>(stride);
+            idx.insert(idx.end(), {a, a + 1, b + 1, a, b + 1, b});
+        }
+    }
+    Mesh m; m.upload(v, idx); return m;
+}
+
+Mesh createGrassField() {
+    std::vector<Vertex> v;
+    std::vector<uint32_t> idx;
+    v.reserve(24000);
+    idx.reserve(42000);
+
+    // Scatter lush, slender, curved 3D grass tufts & glowing Lifestream wildflowers across natural meadows & woods
+    const int gridN = 82;
+    const float span = 52.0f;
+    for (int gz = -gridN; gz <= gridN; ++gz) {
+        for (int gx = -gridN; gx <= gridN; ++gx) {
+            float h0 = hash21(gx, gz, 1337u);
+            if (h0 < 0.44f) continue; // dense lush meadow coverage
+
+            float jx = (hash21(gx, gz, 2001u) - 0.5f) * 0.62f;
+            float jz = (hash21(gx, gz, 3007u) - 0.5f) * 0.62f;
+            float x = (float(gx) / float(gridN)) * span + jx;
+            float z = (float(gz) / float(gridN)) * span + jz;
+
+            // Skip cobblestone Citadel plaza, roads, river water, quarry rocks, and ruins stone
+            float distTown = std::sqrt(x * x + z * z);
+            if (distTown < 15.2f) continue;
+            if (std::fabs(x) < 3.4f && std::fabs(z) < 46.0f) continue;
+            if (std::fabs(z) < 3.4f && std::fabs(x) < 36.0f) continue;
+            if (WorldTerrain::isOnBridge(x, z) || WorldTerrain::isOnPier(x, z)) continue;
+
+            float y = WorldTerrain::getHeight(x, z);
+            if (y < WorldTerrain::WATER_LEVEL + 0.16f) continue;
+
+            float qDist = std::sqrt((x - 36.0f) * (x - 36.0f) + (z + 24.0f) * (z + 24.0f));
+            if (qDist < 17.0f) continue;
+            float rDist = std::sqrt(x * x + (z + 44.0f) * (z + 44.0f));
+            if (rDist < 15.5f) continue;
+
+            Vec3 n = WorldTerrain::getNormal(x, z);
+            if (n.y < 0.80f) continue;
+
+            // Build slender, gracefully arching 3-blade grass tufts!
+            float hRand = hash21(gx, gz, 4111u);
+            float isFlower = (hash21(gx, gz, 5227u) > 0.92f) ? 1.0f : 0.0f;
+            float bladeH = (0.30f + hRand * 0.36f) * (isFlower > 0.5f ? 1.18f : 1.0f);
+            float bladeW = 0.032f + hRand * 0.018f;
+            float baseAngle = hash21(gx, gz, 6199u) * TWO_PI;
+            float phase = hash21(gx, gz, 7331u) * TWO_PI;
+
+            Vec3 rootCol = {0.07f, 0.14f, 0.08f};
+            Vec3 midCol  = lerp(Vec3(0.11f, 0.26f, 0.13f), Vec3(0.18f, 0.34f, 0.16f), hRand);
+            Vec3 tipCol  = lerp(Vec3(0.20f, 0.42f, 0.18f), Vec3(0.32f, 0.50f, 0.21f), hRand);
+            if (isFlower > 0.5f) {
+                tipCol = (hash21(gx, gz, 8821u) > 0.45f)
+                             ? Vec3(0.24f, 0.96f, 0.88f)
+                             : Vec3(0.98f, 0.84f, 0.36f);
+            }
+
+            int bladesInTuft = (distTown < 34.0f) ? 3 : 2;
+            for (int b = 0; b < bladesInTuft; ++b) {
+                float a = baseAngle + float(b) * 2.094f;
+                float ca = std::cos(a), sa = std::sin(a);
+                float offX = ca * 0.055f, offZ = sa * 0.055f;
+                float bx = x + offX, bz = z + offZ;
+                float bh = bladeH * (0.85f + 0.15f * float(b));
+                Vec3 side{-sa * bladeW, 0.0f, ca * bladeW};
+                Vec3 lean{ca * bh * 0.36f, 0.0f, sa * bh * 0.36f};
+
+                uint32_t base = static_cast<uint32_t>(v.size());
+                v.push_back({{bx - side.x, y - 0.03f, bz - side.z}, {bx, bz, 0.0f}, {phase, isFlower}, rootCol});
+                v.push_back({{bx + side.x, y - 0.03f, bz + side.z}, {bx, bz, 0.0f}, {phase, isFlower}, rootCol});
+                v.push_back({{bx - side.x * 0.52f + lean.x * 0.42f, y + bh * 0.56f, bz - side.z * 0.52f + lean.z * 0.42f},
+                             {bx, bz, 0.45f}, {phase, isFlower}, midCol});
+                v.push_back({{bx + side.x * 0.52f + lean.x * 0.42f, y + bh * 0.56f, bz + side.z * 0.52f + lean.z * 0.42f},
+                             {bx, bz, 0.45f}, {phase, isFlower}, midCol});
+                v.push_back({{bx + lean.x, y + bh, bz + lean.z}, {bx, bz, 1.0f}, {phase, isFlower}, tipCol});
+
+                idx.insert(idx.end(), {
+                    base + 0, base + 1, base + 3,
+                    base + 0, base + 3, base + 2,
+                    base + 2, base + 3, base + 4
+                });
+            }
+        }
+    }
+
+    Mesh m; m.upload(v, idx); return m;
+}
+
+Mesh createBannerCloth(float width, float height, int segsX, int segsY) {
+    std::vector<Vertex> v;
+    std::vector<uint32_t> idx;
+    for (int r = 0; r <= segsY; ++r) {
+        float tv = float(r) / float(segsY); // 0 at top mount -> 1 at bottom swallowtail tip
+        for (int c = 0; c <= segsX; ++c) {
+            float tu = float(c) / float(segsX);
+            float cx = (tu - 0.5f) * width;
+            // Swallowtail V-notch at the bottom edge of the banner
+            float edgeDist = std::fabs(tu - 0.5f) * 2.0f; // 0 center, 1 edge
+            float localH = height * (1.0f - (1.0f - edgeDist) * 0.18f * smoothstep(0.65f, 1.0f, tv));
+            float py = -tv * localH;
+            // Rich SOLDIER banner colors: deep navy with gold trim & glowing cyan center stripe
+            Vec3 col = {0.12f, 0.22f, 0.42f};
+            if (edgeDist > 0.82f) col = {0.88f, 0.72f, 0.28f};
+            else if (edgeDist < 0.18f) col = {0.18f, 0.92f, 0.84f};
+            v.push_back({{cx, py, 0.0f}, {0, 0, 1}, {tu, tv}, col});
+        }
+    }
+    int stride = segsX + 1;
+    for (int r = 0; r < segsY; ++r) {
+        for (int c = 0; c < segsX; ++c) {
+            uint32_t a = static_cast<uint32_t>(r * stride + c);
             uint32_t b = a + static_cast<uint32_t>(stride);
             idx.insert(idx.end(), {a, b, a + 1, a + 1, b, b + 1});
         }

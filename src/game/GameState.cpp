@@ -745,6 +745,15 @@ void GameState::damageEnemy(Enemy& e, int baseDmg, ElementType elem, float stagg
     e.hp = std::max(0, e.hp - finalDmg);
     e.hitFlash = 0.25f;
 
+    // Real impact knockback & torso spring-damper recoil physics!
+    Vec3 away = e.pos - player.pos;
+    away.y = 0.0f;
+    if (away.lengthSq() > 1e-4f) away = away.normalized();
+    else away = {0.0f, 0.0f, -1.0f};
+    float kbScale = (e.isBoss ? 0.35f : 1.0f) * (isCrit || hitWeakness ? 1.45f : 1.0f);
+    e.knockbackVel = e.knockbackVel + away * (4.2f * kbScale);
+    e.recoilVel += (hitWeakness || isCrit ? 11.5f : 7.5f) * (e.isBoss ? 0.55f : 1.0f);
+
     if (!e.staggered) {
         e.stagger = std::min(100.0f, e.stagger + staggerAdd);
         if (e.stagger >= 100.0f) {
@@ -1171,29 +1180,50 @@ void GameState::update(float dt) {
         }
     }
 
-    if (moving) {
-        Vec3 step = desiredDir * (player.moveSpeed * dt);
-        Vec3 next = player.pos + step;
+    // Smooth acceleration/deceleration + knockback damping for natural RPG movement physics
+    Vec3 targetVel = moving ? (desiredDir * player.moveSpeed) : Vec3{0.0f, 0.0f, 0.0f};
+    float accelRate = moving ? 14.0f : 11.0f;
+    player.vel = lerp(player.vel, targetVel, std::min(1.0f, dt * accelRate));
+    player.knockbackVel = player.knockbackVel * std::exp(-9.5f * dt);
+
+    Vec3 totalVel = player.vel + player.knockbackVel;
+    float horizSpeed = std::sqrt(totalVel.x * totalVel.x + totalVel.z * totalVel.z);
+    if (horizSpeed > 0.02f) {
+        Vec3 next = player.pos + totalVel * dt;
         if (WorldTerrain::isWalkable(next.x, next.z)) {
             player.pos.x = next.x;
             player.pos.z = next.z;
         } else if (WorldTerrain::isWalkable(next.x, player.pos.z)) {
             player.pos.x = next.x;
+            player.vel.z *= 0.25f;
         } else if (WorldTerrain::isWalkable(player.pos.x, next.z)) {
             player.pos.z = next.z;
+            player.vel.x *= 0.25f;
         } else {
             player.hasMoveTarget = false;
+            player.vel = {0.0f, 0.0f, 0.0f};
         }
-        float groundY = WorldTerrain::getHeight(player.pos.x, player.pos.z);
-        if (player.pos.x >= 14.5f && player.pos.x <= 26.5f && player.pos.z >= 17.2f && player.pos.z <= 21.8f) {
-            groundY = std::max(groundY, WorldTerrain::WATER_LEVEL + 0.42f);
-        }
-        player.pos.y = lerpf(player.pos.y, groundY, std::min(1.0f, dt * 16.0f));
-        player.yaw = angleLerp(player.yaw, std::atan2(desiredDir.x, desiredDir.z), std::min(1.0f, dt * 12.0f));
-        player.animPhase += dt * 9.5f;
-    } else {
-        player.animPhase += dt * 2.2f;
     }
+
+    float groundY = WorldTerrain::getWalkHeight(player.pos.x, player.pos.z);
+    player.pos.y = lerpf(player.pos.y, groundY, std::min(1.0f, dt * 16.0f));
+
+    if (moving) {
+        player.yaw = angleLerp(player.yaw, std::atan2(desiredDir.x, desiredDir.z), std::min(1.0f, dt * 12.0f));
+    }
+
+    // Second-order spring-damper forward sprint lean & hit recoil (realistic inertia!)
+    float moveSpeedOnly = std::sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z);
+    player.speedNorm = clampf(moveSpeedOnly / std::max(0.1f, player.moveSpeed), 0.0f, 1.0f);
+    float targetLean = player.speedNorm * 0.16f;
+    player.leanVel += ((targetLean - player.leanSpring) * 65.0f - player.leanVel * 11.0f) * dt;
+    player.leanSpring = clampf(player.leanSpring + player.leanVel * dt, -0.35f, 0.35f);
+
+    player.recoilVel += ((-player.recoilSpring) * 95.0f - player.recoilVel * 12.0f) * dt;
+    player.recoilSpring = clampf(player.recoilSpring + player.recoilVel * dt, -0.45f, 0.45f);
+
+    // Advance stride phase proportionally to actual velocity so feet never slide or bounce!
+    player.animPhase += dt * (1.8f + player.speedNorm * 9.2f);
 
     nearAnvil = false;
     nearCampfire = false;
@@ -1210,16 +1240,36 @@ void GameState::update(float dt) {
     for (auto& e : enemies) {
         e.hitFlash = std::max(0.0f, e.hitFlash - dt);
         e.attackCooldown = std::max(0.0f, e.attackCooldown - dt);
+        e.attackTimer = std::max(0.0f, e.attackTimer - dt);
         e.chillTimer = std::max(0.0f, e.chillTimer - dt);
         if (!e.alive) {
             e.respawnTimer -= dt;
             if (e.respawnTimer <= 0.0f) {
                 e.alive = true; e.hp = e.maxHp; e.pos = e.homePos;
+                e.vel = {0, 0, 0}; e.knockbackVel = {0, 0, 0};
+                e.recoilSpring = 0.0f; e.recoilVel = 0.0f; e.speedNorm = 0.0f;
                 e.stagger = 0.0f; e.staggered = false;
             }
             continue;
         }
+
+        // Integrate knockback & torso spring recoil even while staggered!
+        e.knockbackVel = e.knockbackVel * std::exp(-8.5f * dt);
+        e.recoilVel += ((-e.recoilSpring) * 85.0f - e.recoilVel * 10.5f) * dt;
+        e.recoilSpring = clampf(e.recoilSpring + e.recoilVel * dt, -0.55f, 0.55f);
+
+        if (e.knockbackVel.lengthSq() > 0.002f) {
+            Vec3 kbNext = e.pos + e.knockbackVel * dt;
+            if (WorldTerrain::isWalkable(kbNext.x, kbNext.z)) {
+                e.pos.x = kbNext.x;
+                e.pos.z = kbNext.z;
+                e.pos.y = WorldTerrain::getWalkHeight(e.pos.x, e.pos.z);
+            }
+        }
+
         if (e.staggered) {
+            e.vel = e.vel * std::exp(-10.0f * dt);
+            e.speedNorm = clampf(e.vel.length() / 3.2f, 0.0f, 1.0f);
             e.staggerTimer -= dt;
             if (e.staggerTimer <= 0.0f) { e.staggered = false; e.stagger = 0.0f; }
             continue;
@@ -1230,25 +1280,31 @@ void GameState::update(float dt) {
         bool engaged = (player.targetEnemyId == e.id) || (distPlayer < 9.5f && distHome < 14.0f);
         float speed = (e.chillTimer > 0.0f ? 1.8f : 3.2f) * (e.isBoss ? 0.78f : 1.0f);
 
+        Vec3 desiredEnemyVel{0.0f, 0.0f, 0.0f};
         if (engaged && distPlayer > e.radius + 1.55f) {
             Vec3 d = (player.pos - e.pos); d.y = 0.0f; d = d.normalized();
-            Vec3 next = e.pos + d * (speed * dt);
-            if (WorldTerrain::isWalkable(next.x, next.z)) {
-                e.pos.x = next.x; e.pos.z = next.z;
-                e.pos.y = WorldTerrain::getHeight(e.pos.x, e.pos.z);
-            }
+            desiredEnemyVel = d * speed;
             e.yaw = angleLerp(e.yaw, std::atan2(d.x, d.z), dt * 7.0f);
-            e.animPhase += dt * 7.0f;
         } else if (!engaged && distHome > 1.2f) {
             Vec3 d = (e.homePos - e.pos); d.y = 0.0f; d = d.normalized();
-            e.pos.x += d.x * (2.4f * dt); e.pos.z += d.z * (2.4f * dt);
-            e.pos.y = WorldTerrain::getHeight(e.pos.x, e.pos.z);
+            desiredEnemyVel = d * 2.4f;
             e.yaw = angleLerp(e.yaw, std::atan2(d.x, d.z), dt * 5.0f);
-            e.animPhase += dt * 5.0f;
         } else {
             if (engaged) e.yaw = angleLerp(e.yaw, std::atan2(player.pos.x - e.pos.x, player.pos.z - e.pos.z), dt * 8.0f);
-            e.animPhase += dt * 2.0f;
         }
+
+        e.vel = lerp(e.vel, desiredEnemyVel, std::min(1.0f, dt * 8.5f));
+        float eSpd = std::sqrt(e.vel.x * e.vel.x + e.vel.z * e.vel.z);
+        if (eSpd > 0.03f) {
+            Vec3 next = e.pos + e.vel * dt;
+            if (WorldTerrain::isWalkable(next.x, next.z)) {
+                e.pos.x = next.x; e.pos.z = next.z;
+                e.pos.y = WorldTerrain::getWalkHeight(e.pos.x, e.pos.z);
+            }
+        }
+        e.speedNorm = clampf(eSpd / std::max(0.5f, speed), 0.0f, 1.0f);
+        float gaitMul = (e.kind == EnemyKind::GuardHound) ? 10.5f : (e.isBoss ? 5.2f : 7.8f);
+        e.animPhase += dt * (1.6f + e.speedNorm * gaitMul);
     }
 
     for (auto it = floatingEvents.begin(); it != floatingEvents.end(); ) {
@@ -1404,10 +1460,16 @@ void GameState::processEnemyTicks() {
         float dist = distXZ(e.pos, player.pos);
         if (dist <= e.radius + 2.1f && e.attackCooldown <= 0.0f) {
             e.attackCooldown = e.chillTimer > 0.0f ? 2.6f : 1.75f;
+            e.attackTimer = 0.48f;
             int raw = randRange(std::max(2, e.attackPower / 2), e.attackPower);
             int mitigated = std::max(1, raw - getDefensePower() / 4);
             player.hp = std::max(0, player.hp - mitigated);
             player.hitFlash = 0.25f;
+            Vec3 push = player.pos - e.pos;
+            push.y = 0.0f;
+            if (push.lengthSq() > 1e-4f) push = push.normalized();
+            player.knockbackVel = player.knockbackVel + push * (e.isBoss ? 3.8f : 1.8f);
+            player.recoilVel += (e.isBoss ? 10.5f : 6.2f);
             player.limit = std::min(100.0f, player.limit + 9.5f);
             pushFloating(player.pos + Vec3(0, 2.0f, 0), "-" + std::to_string(mitigated), {1.0f, 0.28f, 0.28f}, false);
             pushSound(SoundCue::EnemyHit);

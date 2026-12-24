@@ -19,9 +19,12 @@ public:
     static constexpr float WATER_LEVEL = -0.38f;
 
     static float getHeight(float x, float z);
+    static float getWalkHeight(float x, float z);
     static Vec3 getNormal(float x, float z);
     static Biome getBiome(float x, float z);
     static const char* getBiomeName(Biome b);
+    static bool isOnBridge(float x, float z);
+    static bool isOnPier(float x, float z);
     static bool isWalkable(float x, float z);
     static bool isWater(float x, float z);
 };
