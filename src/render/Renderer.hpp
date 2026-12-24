@@ -13,9 +13,9 @@ namespace mr {
 struct Camera {
     Vec3 target{0.0f, 1.5f, 9.0f};
     float yaw = 0.0f;       // Radians around Y (0 = looking North -Z)
-    float pitch = 0.44f;    // Elevation angle
-    float distance = 12.5f; // Orbit radius
-    float fovDeg = 48.0f;
+    float pitch = 0.34f;    // Heroic FF7 Remake action-RPG elevation
+    float distance = 8.6f;  // Closer framing so hero & combat pop on phone screens
+    float fovDeg = 52.0f;
 
     Vec3 eyePos() const;
     Mat4 viewMatrix() const;

@@ -635,15 +635,15 @@ void Renderer::orbitCamera(float deltaYaw, float deltaPitch) {
 }
 
 void Renderer::zoomCamera(float deltaDist) {
-    cam_.distance = clampf(cam_.distance + deltaDist, 5.5f, 24.0f);
+    cam_.distance = clampf(cam_.distance + deltaDist, 4.5f, 18.0f);
 }
 
 void Renderer::updateCamera(const GameState& state, float dt) {
-    Vec3 desired = state.player.pos + Vec3(0.0f, 1.55f, 0.0f);
+    Vec3 desired = state.player.pos + Vec3(0.0f, 1.45f, 0.0f);
     cam_.target = lerp(cam_.target, desired, std::min(1.0f, dt * 8.5f));
 
     // Subtle dramatic zoom during Limit Break Cross-Slash!
-    float targetFov = (state.limitCinematicTimer > 0.0f) ? 39.0f : 48.0f;
+    float targetFov = (state.limitCinematicTimer > 0.0f) ? 42.0f : 52.0f;
     cam_.fovDeg = lerpf(cam_.fovDeg, targetFov, std::min(1.0f, dt * 6.0f));
     if (state.limitCinematicTimer > 0.0f) {
         cam_.yaw += dt * 0.85f;
@@ -1113,10 +1113,10 @@ void Renderer::renderResourceNodes(const GameState& state) {
                 drawMesh(cylMesh_, base * Mat4::translate({0, 0.35f, 0}) * Mat4::scale({0.7f, 0.7f, 0.7f}), bark);
             } else {
                 const auto& canopyMat = (r.type == ResourceType::AetherWillow) ? willowLeaf : oakLeaf;
-                drawMesh(cylMesh_, base * Mat4::translate({0, 1.6f, 0}) * Mat4::scale({0.58f, 3.2f, 0.58f}), bark);
-                drawMesh(coneMesh_, base * Mat4::translate({0, 3.6f, 0}) * Mat4::scale({3.4f, 2.8f, 3.4f}), canopyMat);
-                drawMesh(coneMesh_, base * Mat4::translate({0, 5.1f, 0}) * Mat4::scale({2.5f, 2.4f, 2.5f}), canopyMat);
-                drawMesh(coneMesh_, base * Mat4::translate({0, 6.3f, 0}) * Mat4::scale({1.5f, 1.8f, 1.5f}), canopyMat);
+                drawMesh(cylMesh_, base * Mat4::translate({0, 1.85f, 0}) * Mat4::scale({0.46f, 3.7f, 0.46f}), bark);
+                drawMesh(coneMesh_, base * Mat4::translate({0, 4.15f, 0}) * Mat4::scale({2.45f, 2.3f, 2.45f}), canopyMat);
+                drawMesh(coneMesh_, base * Mat4::translate({0, 5.45f, 0}) * Mat4::scale({1.90f, 2.0f, 1.90f}), canopyMat);
+                drawMesh(coneMesh_, base * Mat4::translate({0, 6.55f, 0}) * Mat4::scale({1.20f, 1.5f, 1.20f}), canopyMat);
             }
         } else if (r.type == ResourceType::IronVein || r.type == ResourceType::MithrilVein || r.type == ResourceType::MakoCrystalVein) {
             // Base boulder

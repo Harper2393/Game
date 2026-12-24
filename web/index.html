@@ -9,13 +9,12 @@
 <meta name="theme-color" content="#071222">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23071526'/%3E%3Cpolygon points='32,8 48,32 32,56 16,32' fill='%2322f5d0'/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.json">
-<title>MAKO REALM — RuneScape x FF7 Remake (C++17 / WebGL2)</title>
+<title>MAKO REALM — RuneScape x FF7 Remake</title>
 <style>
   :root {
-    --bg-glass: rgba(6, 16, 32, 0.76);
-    --bg-glass-strong: rgba(5, 13, 27, 0.90);
-    --border-cyan: rgba(52, 224, 255, 0.48);
-    --border-bright: rgba(110, 245, 255, 0.85);
+    --bg-glass: rgba(5, 14, 28, 0.62);
+    --bg-glass-strong: rgba(5, 13, 27, 0.86);
+    --border-cyan: rgba(52, 224, 255, 0.42);
     --mako: #22f5d0;
     --cyan: #38d6ff;
     --hp: #35e88b;
@@ -25,7 +24,7 @@
     --limit: #ffd43b;
     --danger: #ff4757;
     --text: #eaf6ff;
-    --muted: #8cb2cf;
+    --muted: #93b7d4;
   }
 
   * {
@@ -39,7 +38,7 @@
     margin: 0;
     padding: 0;
     width: 100%;
-    height: 100%;
+    height: 100dvh;
     overflow: hidden;
     background: #040a14;
     color: var(--text);
@@ -51,7 +50,7 @@
     position: fixed;
     inset: 0;
     width: 100vw;
-    height: 100vh;
+    height: 100dvh;
     display: block;
     background: #040a14;
     outline: none;
@@ -67,11 +66,11 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    transition: opacity 0.45s ease;
+    transition: opacity 0.4s ease;
   }
   #splash.hidden { opacity: 0; pointer-events: none; }
   .splash-title {
-    font-size: clamp(2rem, 6vw, 3.8rem);
+    font-size: clamp(1.8rem, 6vw, 3.6rem);
     font-weight: 800;
     letter-spacing: 0.22em;
     color: #fff;
@@ -79,17 +78,19 @@
     margin: 0;
   }
   .splash-sub {
-    margin-top: 10px;
-    font-size: 0.9rem;
-    letter-spacing: 0.28em;
+    margin-top: 8px;
+    font-size: 0.82rem;
+    letter-spacing: 0.22em;
     color: var(--mako);
     text-transform: uppercase;
+    text-align: center;
+    padding: 0 16px;
   }
   .splash-bar {
-    width: 240px;
-    height: 4px;
+    width: 210px;
+    height: 3px;
     background: rgba(255,255,255,0.12);
-    margin-top: 24px;
+    margin-top: 20px;
     overflow: hidden;
     border-radius: 2px;
   }
@@ -116,9 +117,9 @@
   .ff-panel {
     background: var(--bg-glass);
     border: 1px solid var(--border-cyan);
-    box-shadow: 0 6px 28px rgba(0, 0, 0, 0.52), inset 0 0 18px rgba(56, 214, 255, 0.08);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.42), inset 0 0 12px rgba(56, 214, 255, 0.06);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     position: relative;
   }
   .ff-panel::before {
@@ -126,100 +127,107 @@
     position: absolute;
     top: -1px;
     left: 0;
-    width: 36px;
+    width: 24px;
     height: 2px;
     background: var(--mako);
-    box-shadow: 0 0 8px var(--mako);
+    box-shadow: 0 0 6px var(--mako);
   }
 
-  /* Top-Left: Biome + Radar Minimap */
+  /* =========================================================================
+     TOP-LEFT: Compact Radar Minimap + Slim Zone Pill
+     ========================================================================= */
   #top-left {
     position: absolute;
-    top: max(12px, env(safe-area-inset-top));
-    left: max(12px, env(safe-area-inset-left));
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
     display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    align-items: center;
+    gap: 8px;
   }
   #minimap-wrap {
-    width: 112px;
-    height: 112px;
+    width: 78px;
+    height: 78px;
     border-radius: 50%;
     overflow: hidden;
-    border: 2px solid var(--border-cyan);
-    background: rgba(4, 14, 28, 0.85);
-    box-shadow: 0 0 20px rgba(34, 245, 208, 0.2);
+    border: 1.5px solid var(--border-cyan);
+    background: rgba(4, 14, 28, 0.72);
+    box-shadow: 0 0 14px rgba(34, 245, 208, 0.16);
     position: relative;
     flex-shrink: 0;
   }
   #minimap { width: 100%; height: 100%; display: block; }
   .compass-n {
     position: absolute;
-    top: 3px;
+    top: 2px;
     left: 50%;
     transform: translateX(-50%);
-    font-size: 10px;
+    font-size: 9px;
     font-weight: 800;
     color: var(--mako);
-    text-shadow: 0 0 6px #000;
+    text-shadow: 0 0 4px #000;
   }
   #zone-card {
-    padding: 8px 14px;
-    border-radius: 4px 12px 4px 4px;
-    min-width: 178px;
+    padding: 5px 10px;
+    border-radius: 4px 10px 4px 4px;
   }
   #biome-name {
-    font-size: 0.92rem;
+    font-size: 0.78rem;
     font-weight: 700;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     color: #fff;
     text-transform: uppercase;
+    white-space: nowrap;
   }
   .zone-meta {
     display: flex;
-    gap: 12px;
-    margin-top: 4px;
-    font-size: 0.76rem;
+    gap: 9px;
+    margin-top: 2px;
+    font-size: 0.68rem;
     color: var(--muted);
+    white-space: nowrap;
   }
   .zone-meta b { color: var(--mako); font-weight: 700; }
   .gil-val { color: var(--limit) !important; }
-  .engine-pill {
-    margin-top: 5px;
-    font-size: 0.66rem;
-    letter-spacing: 0.1em;
-    color: var(--cyan);
-    opacity: 0.85;
-  }
 
-  /* Top-Center: FF7 Remake Target Enemy Frame */
-  #target-frame {
+  /* =========================================================================
+     TOP-CENTER: Target Enemy Frame & Auto-Fading Event Toast
+     ========================================================================= */
+  #top-center {
     position: absolute;
-    top: max(12px, env(safe-area-inset-top));
+    top: max(8px, env(safe-area-inset-top));
     left: 50%;
     transform: translateX(-50%);
-    width: min(350px, 46vw);
-    padding: 8px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    max-width: 40vw;
+  }
+  #target-frame {
+    width: min(280px, 38vw);
+    padding: 6px 10px;
     border-radius: 4px;
-    border-color: rgba(255, 92, 92, 0.65);
+    border-color: rgba(255, 92, 92, 0.68);
     display: none;
   }
   #target-frame.visible { display: block; }
   #target-frame.staggered {
     border-color: var(--stagger);
-    box-shadow: 0 0 24px rgba(255, 157, 43, 0.5);
+    box-shadow: 0 0 18px rgba(255, 157, 43, 0.5);
   }
   .target-head {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
-    font-size: 0.84rem;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.74rem;
     font-weight: 700;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
   }
   .weak-badge {
-    font-size: 0.68rem;
-    padding: 2px 6px;
+    font-size: 0.60rem;
+    padding: 1px 5px;
     border-radius: 3px;
     background: rgba(56, 214, 255, 0.18);
     border: 1px solid rgba(56, 214, 255, 0.45);
@@ -228,11 +236,11 @@
   }
   .bar-track {
     width: 100%;
-    height: 8px;
-    background: rgba(255, 255, 255, 0.10);
+    height: 6px;
+    background: rgba(255, 255, 255, 0.12);
     border-radius: 2px;
     overflow: hidden;
-    margin-top: 5px;
+    margin-top: 4px;
   }
   .bar-fill {
     height: 100%;
@@ -241,122 +249,150 @@
   .stagger-row {
     display: flex;
     justify-content: space-between;
-    font-size: 0.68rem;
-    margin-top: 4px;
+    font-size: 0.60rem;
+    margin-top: 3px;
     color: var(--stagger);
-    letter-spacing: 0.08em;
+    letter-spacing: 0.07em;
     font-weight: 700;
   }
 
-  /* Top-Right: RuneScape-inspired Tab Bar + Collapsible Drawer */
+  /* Auto-fading single-line Event Toast (replaces permanent clutter log!) */
+  #event-toast {
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(5, 14, 28, 0.72);
+    border: 1px solid rgba(34, 245, 208, 0.35);
+    color: #dff8ff;
+    font-size: 0.70rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: min(420px, 52vw);
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+    pointer-events: none;
+  }
+  #event-toast.show {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* =========================================================================
+     TOP-RIGHT: Compact Menu Strip + Collapsible Drawer
+     ========================================================================= */
   #top-right {
     position: absolute;
-    top: max(12px, env(safe-area-inset-top));
-    right: max(12px, env(safe-area-inset-right));
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 8px;
+    gap: 6px;
   }
   .tab-strip {
     display: flex;
-    gap: 6px;
+    gap: 4px;
   }
   .tab-btn {
     background: var(--bg-glass);
     border: 1px solid var(--border-cyan);
     color: var(--text);
-    padding: 7px 11px;
-    font-size: 0.74rem;
+    padding: 5px 9px;
+    font-size: 0.68rem;
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     border-radius: 4px;
     cursor: pointer;
     backdrop-filter: blur(8px);
-    transition: all 0.15s ease;
+    -webkit-backdrop-filter: blur(8px);
+    transition: all 0.14s ease;
   }
   .tab-btn:hover, .tab-btn.active {
-    background: rgba(34, 245, 208, 0.22);
+    background: rgba(34, 245, 208, 0.24);
     border-color: var(--mako);
     color: #fff;
-    box-shadow: 0 0 12px rgba(34, 245, 208, 0.35);
+    box-shadow: 0 0 10px rgba(34, 245, 208, 0.35);
   }
   #drawer {
-    width: min(296px, 84vw);
-    max-height: 52vh;
+    width: min(278px, 76vw);
+    max-height: min(56dvh, 320px);
     overflow-y: auto;
-    padding: 10px 12px;
+    padding: 9px 11px;
     border-radius: 6px;
+    background: var(--bg-glass-strong);
     display: none;
   }
   #drawer.open { display: block; }
   .drawer-title {
-    font-size: 0.78rem;
+    font-size: 0.72rem;
     font-weight: 800;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.12em;
     color: var(--mako);
     text-transform: uppercase;
-    margin-bottom: 8px;
+    margin-bottom: 7px;
     display: flex;
     justify-content: space-between;
   }
   .skill-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 6px;
+    gap: 5px;
   }
   .skill-cell {
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(56, 214, 255, 0.22);
-    padding: 6px 8px;
+    padding: 5px 7px;
     border-radius: 4px;
   }
   .skill-top {
     display: flex;
     justify-content: space-between;
-    font-size: 0.74rem;
+    font-size: 0.70rem;
     font-weight: 700;
   }
   .skill-lvl { color: var(--mako); }
   .inv-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 5px;
+    gap: 4px;
   }
   .inv-slot {
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(56, 214, 255, 0.25);
     border-radius: 4px;
-    padding: 6px 4px;
-    min-height: 54px;
+    padding: 5px 3px;
+    min-height: 46px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     cursor: pointer;
-    font-size: 0.64rem;
+    font-size: 0.60rem;
     text-align: center;
-    transition: border-color 0.15s;
   }
   .inv-slot:hover { border-color: var(--mako); background: rgba(34, 245, 208, 0.12); }
-  .inv-slot.empty { opacity: 0.35; cursor: default; }
-  .inv-count { color: var(--limit); font-weight: 800; font-size: 0.72rem; }
+  .inv-slot.empty { opacity: 0.3; cursor: default; }
+  .inv-count { color: var(--limit); font-weight: 800; font-size: 0.68rem; }
   .recipe-row, .quest-row {
     background: rgba(255,255,255,0.04);
     border: 1px solid rgba(56,214,255,0.22);
     border-radius: 4px;
-    padding: 8px;
-    margin-bottom: 6px;
+    padding: 6px 8px;
+    margin-bottom: 5px;
   }
-  .recipe-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .recipe-name { font-size: 0.78rem; font-weight: 700; }
-  .recipe-req { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
+  .recipe-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .recipe-name { font-size: 0.73rem; font-weight: 700; }
+  .recipe-req { font-size: 0.64rem; color: var(--muted); margin-top: 2px; }
   .craft-btn {
     background: rgba(34, 245, 208, 0.22);
     border: 1px solid var(--mako);
     color: #fff;
-    padding: 5px 10px;
-    font-size: 0.70rem;
+    padding: 4px 9px;
+    font-size: 0.66rem;
     font-weight: 700;
     border-radius: 4px;
     cursor: pointer;
@@ -364,45 +400,33 @@
   .craft-btn:disabled { opacity: 0.35; cursor: not-allowed; }
   .quest-done { color: var(--hp); font-weight: 800; }
 
-  /* Bottom-Left: Mobile Virtual Joystick + Combat Log */
+  /* =========================================================================
+     BOTTOM-LEFT: Subtle Ghostly Floating Virtual Thumbstick
+     ========================================================================= */
   #bottom-left {
     position: absolute;
-    bottom: max(14px, env(safe-area-inset-bottom));
+    bottom: max(12px, env(safe-area-inset-bottom));
     left: max(14px, env(safe-area-inset-left));
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    align-items: flex-start;
   }
-  #log-box {
-    width: min(340px, 44vw);
-    padding: 7px 11px;
-    border-radius: 4px;
-    font-size: 0.71rem;
-    line-height: 1.38;
-    color: #cfe6f8;
-    max-height: 108px;
-    overflow: hidden;
-  }
-  #log-box div { margin-bottom: 1px; }
-  #log-box div:last-child { color: var(--mako); font-weight: 600; }
-
   #joystick-zone {
-    width: 118px;
-    height: 118px;
+    width: 96px;
+    height: 96px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(56, 214, 255, 0.14) 0%, rgba(5, 16, 32, 0.58) 70%);
-    border: 1.5px solid rgba(56, 214, 255, 0.45);
+    background: radial-gradient(circle, rgba(56, 214, 255, 0.10) 0%, rgba(5, 16, 32, 0.36) 72%);
+    border: 1.5px solid rgba(56, 214, 255, 0.36);
     position: relative;
     touch-action: none;
+    opacity: 0.68;
+    transition: opacity 0.15s ease;
   }
+  #joystick-zone.active { opacity: 1; border-color: var(--mako); }
   #joystick-knob {
-    width: 46px;
-    height: 46px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, #6fffe9, #158ea8);
-    border: 2px solid #fff;
-    box-shadow: 0 0 16px rgba(34, 245, 208, 0.65);
+    background: radial-gradient(circle at 35% 35%, rgba(111, 255, 233, 0.9), rgba(21, 142, 168, 0.85));
+    border: 1.5px solid rgba(255, 255, 255, 0.88);
+    box-shadow: 0 0 12px rgba(34, 245, 208, 0.5);
     position: absolute;
     left: 50%;
     top: 50%;
@@ -410,81 +434,98 @@
     pointer-events: none;
   }
 
-  /* Bottom-Center: FF7 Remake Party Status Card */
+  /* =========================================================================
+     BOTTOM-CENTER: Ultra-Slim FF7 Remake 2-Row Status Strip (Zero Overlap!)
+     ========================================================================= */
   #party-card {
     position: absolute;
-    bottom: max(14px, env(safe-area-inset-bottom));
+    bottom: max(10px, env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
-    width: min(330px, 42vw);
-    padding: 9px 14px;
-    border-radius: 4px;
+    width: min(286px, 38vw);
+    padding: 6px 10px;
+    border-radius: 5px;
   }
   .party-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 6px;
+    margin-bottom: 4px;
   }
   .hero-name {
-    font-size: 0.85rem;
+    font-size: 0.72rem;
     font-weight: 800;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.10em;
     color: #fff;
   }
   .weapon-tag {
-    font-size: 0.68rem;
+    font-size: 0.64rem;
     color: var(--mako);
     font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 58%;
   }
-  .stat-line {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 4px;
-    font-size: 0.72rem;
-    font-weight: 700;
-  }
-  .stat-lbl { width: 34px; color: var(--muted); }
-  .stat-val { width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
-  .atb-segs {
-    flex: 1;
+  .stat-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 4px;
+    gap: 5px 10px;
+  }
+  .mini-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .mini-stat-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.62rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .mini-stat-top span:first-child { color: var(--muted); }
+  .mini-stat-top span:last-child { font-variant-numeric: tabular-nums; }
+  .atb-segs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    margin-top: 2px;
   }
   .atb-seg {
-    height: 8px;
-    background: rgba(255, 255, 255, 0.12);
+    height: 5px;
+    background: rgba(255, 255, 255, 0.14);
     border-radius: 2px;
     overflow: hidden;
   }
   .atb-seg-fill {
     height: 100%;
     background: linear-gradient(90deg, #1b9dff, #3bf8ff);
-    box-shadow: 0 0 8px rgba(59, 248, 255, 0.7);
+    box-shadow: 0 0 6px rgba(59, 248, 255, 0.65);
   }
 
-  /* Bottom-Right: FF7 Remake Materia & Limit Command Deck */
+  /* =========================================================================
+     BOTTOM-RIGHT: Ergonomic Circular Action & Materia Orb Cluster
+     ========================================================================= */
   #cmd-deck {
     position: absolute;
-    bottom: max(14px, env(safe-area-inset-bottom));
-    right: max(14px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+    right: max(12px, env(safe-area-inset-right));
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 8px;
+    gap: 6px;
   }
   .cmd-row {
     display: flex;
-    gap: 7px;
+    align-items: center;
+    gap: 6px;
   }
-  .cmd-btn {
-    min-width: 66px;
-    height: 52px;
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: var(--bg-glass-strong);
+  .orb-btn {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: rgba(5, 14, 28, 0.72);
     border: 1.5px solid var(--border-cyan);
     color: #fff;
     display: flex;
@@ -492,51 +533,58 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    position: relative;
-    transition: transform 0.1s ease, box-shadow 0.15s ease;
-    font-weight: 700;
-    font-size: 0.70rem;
-    letter-spacing: 0.06em;
-  }
-  .cmd-btn:active { transform: scale(0.94); }
-  .cmd-btn .orb {
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    margin-bottom: 3px;
-    box-shadow: 0 0 9px currentColor;
-  }
-  .cmd-btn .cost {
+    font-weight: 800;
     font-size: 0.58rem;
-    color: var(--muted);
-    margin-top: 1px;
+    letter-spacing: 0.04em;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    transition: transform 0.1s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+    padding: 0;
   }
-  .cmd-btn.dim { opacity: 0.45; }
-  .cmd-btn.limit-ready {
+  .orb-btn:active { transform: scale(0.91); }
+  .orb-btn .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-bottom: 2px;
+    box-shadow: 0 0 8px currentColor;
+  }
+  .orb-btn.primary {
+    width: 52px;
+    height: 52px;
+    border-color: var(--mako);
+    background: radial-gradient(circle at 35% 30%, rgba(34, 245, 208, 0.28), rgba(5, 16, 30, 0.82));
+    font-size: 0.62rem;
+  }
+  .orb-btn.dim { opacity: 0.42; }
+  .orb-btn.limit-ready {
     border-color: var(--limit);
-    background: linear-gradient(135deg, rgba(255, 196, 0, 0.28), rgba(34, 245, 208, 0.26));
-    box-shadow: 0 0 22px rgba(255, 212, 59, 0.65);
-    animation: limitGlow 0.9s infinite alternate;
+    background: radial-gradient(circle, rgba(255, 200, 0, 0.38), rgba(20, 36, 48, 0.88));
+    box-shadow: 0 0 18px rgba(255, 212, 59, 0.85);
+    animation: limitGlow 0.85s infinite alternate;
+    color: #fff8d6;
   }
   @keyframes limitGlow {
-    from { box-shadow: 0 0 12px rgba(255, 212, 59, 0.45); }
-    to   { box-shadow: 0 0 26px rgba(34, 245, 208, 0.9); }
+    from { box-shadow: 0 0 10px rgba(255, 212, 59, 0.55); transform: scale(1.0); }
+    to   { box-shadow: 0 0 22px rgba(34, 245, 208, 0.95); transform: scale(1.05); }
   }
 
   /* NPC Dialog Toast */
   #dialog-box {
     position: absolute;
-    bottom: 128px;
+    bottom: 78px;
     left: 50%;
     transform: translateX(-50%);
-    width: min(460px, 86vw);
-    padding: 12px 16px;
+    width: min(400px, 72vw);
+    padding: 8px 12px;
     border-radius: 6px;
+    background: var(--bg-glass-strong);
     display: none;
   }
   #dialog-box.visible { display: block; }
-  #dialog-npc { font-size: 0.76rem; font-weight: 800; color: var(--mako); letter-spacing: 0.1em; text-transform: uppercase; }
-  #dialog-text { font-size: 0.84rem; margin-top: 4px; line-height: 1.4; color: #f2f9ff; }
+  #dialog-npc { font-size: 0.68rem; font-weight: 800; color: var(--mako); letter-spacing: 0.08em; text-transform: uppercase; }
+  #dialog-text { font-size: 0.76rem; margin-top: 3px; line-height: 1.32; color: #f2f9ff; }
 
   /* Floating 3D-Projected Damage Numbers & RuneScape XP Drops */
   #floating-layer {
@@ -550,28 +598,69 @@
     position: absolute;
     transform: translate(-50%, -50%);
     font-weight: 800;
-    font-size: 0.92rem;
-    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92), 0 0 10px rgba(0, 0, 0, 0.7);
+    font-size: 0.88rem;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.75);
     white-space: nowrap;
     letter-spacing: 0.04em;
   }
-  .float-txt.big {
-    font-size: 1.28rem;
-    letter-spacing: 0.08em;
+  .float-txt.big { font-size: 1.18rem; letter-spacing: 0.07em; }
+
+  /* =========================================================================
+     MOBILE LANDSCAPE & SMALL HEIGHT TUNING (iPhone / Android Safari & PWA)
+     Triggers whenever height <= 520px OR width <= 920px!
+     ========================================================================= */
+  @media (max-height: 520px), (max-width: 920px) {
+    #minimap-wrap { width: 58px; height: 58px; }
+    #zone-card { padding: 4px 8px; }
+    #biome-name { font-size: 0.66rem; }
+    .zone-meta { font-size: 0.60rem; gap: 7px; }
+
+    .tab-btn { padding: 4px 7px; font-size: 0.60rem; letter-spacing: 0.04em; }
+    #drawer { width: min(250px, 56vw); max-height: 62dvh; padding: 7px 9px; }
+
+    #joystick-zone { width: 78px; height: 78px; }
+    #joystick-knob { width: 32px; height: 32px; }
+
+    /* Keep Party Strip ultra-slim & clearly left-of-center so ZERO overlap with right orbs */
+    #party-card {
+      width: min(210px, 30vw);
+      padding: 4px 8px;
+      left: 44%;
+      bottom: max(8px, env(safe-area-inset-bottom));
+    }
+    .party-head { margin-bottom: 3px; }
+    .hero-name { font-size: 0.62rem; }
+    .weapon-tag { font-size: 0.56rem; }
+    .mini-stat-top { font-size: 0.56rem; }
+    .bar-track { height: 5px; margin-top: 2px; }
+
+    .orb-btn { width: 38px; height: 38px; font-size: 0.52rem; }
+    .orb-btn.primary { width: 44px; height: 44px; font-size: 0.56rem; }
+    .orb-btn .dot { width: 8px; height: 8px; margin-bottom: 1px; }
+    #cmd-deck { gap: 4px; bottom: max(8px, env(safe-area-inset-bottom)); right: max(10px, env(safe-area-inset-right)); }
+    .cmd-row { gap: 5px; }
+
+    #top-center { max-width: min(295px, 34vw); }
+    #target-frame { width: min(220px, 32vw); padding: 4px 8px; }
+    .target-head { font-size: 0.64rem; }
+    #event-toast { font-size: 0.62rem; padding: 3px 9px; max-width: min(295px, 34vw); }
+    #dialog-box { bottom: 60px; padding: 6px 10px; }
   }
 
-  @media (max-width: 780px) {
-    #log-box { display: none; }
-    #minimap-wrap { width: 82px; height: 82px; }
-    #party-card { width: 220px; bottom: 10px; padding: 6px 10px; }
-    .cmd-btn { min-width: 54px; height: 46px; font-size: 0.62rem; }
-    #joystick-zone { width: 98px; height: 98px; }
+  /* Portrait phone layout */
+  @media (orientation: portrait) and (max-width: 600px) {
+    #party-card {
+      left: 50%;
+      width: 62vw;
+      bottom: max(106px, calc(env(safe-area-inset-bottom) + 98px));
+    }
+    #zone-card { display: none; }
+    .tab-btn { padding: 4px 6px; font-size: 0.58rem; }
   }
 </style>
 </head>
 <body>
 <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0"></canvas>
-
 <div id="floating-layer"></div>
 
 <div id="splash">
@@ -581,10 +670,10 @@
 </div>
 
 <div id="hud">
-  <!-- Top Left: Radar Minimap & Biome Card -->
+  <!-- Top Left: Compact Radar Minimap & Zone Pill -->
   <div id="top-left">
-    <div id="minimap-wrap" class="interactive" title="Tap world to explore">
-      <canvas id="minimap" width="112" height="112"></canvas>
+    <div id="minimap-wrap" class="interactive" title="Radar Minimap">
+      <canvas id="minimap" width="96" height="96"></canvas>
       <div class="compass-n">N</div>
     </div>
     <div id="zone-card" class="ff-panel interactive">
@@ -592,31 +681,33 @@
       <div class="zone-meta">
         <span>CB <b id="cb-lvl">2</b></span>
         <span>TTL <b id="ttl-lvl">8</b></span>
-        <span>GIL <b id="gil-val" class="gil-val">120</b></span>
+        <span><b id="gil-val" class="gil-val">120</b> Gil</span>
       </div>
-      <div class="engine-pill">C++17 &bull; GLES3 / WebGL2 PBR</div>
     </div>
   </div>
 
-  <!-- Top Center: FF7 Remake Target Enemy + Stagger Frame -->
-  <div id="target-frame" class="ff-panel">
-    <div class="target-head">
-      <span id="tgt-name">Mako Scrapper Lv.3</span>
-      <span id="tgt-weak" class="weak-badge">WEAK: FIRE</span>
+  <!-- Top Center: Target Enemy Frame + Auto-Fading Event Toast -->
+  <div id="top-center">
+    <div id="target-frame" class="ff-panel">
+      <div class="target-head">
+        <span id="tgt-name">Mako Scrapper Lv.3</span>
+        <span id="tgt-weak" class="weak-badge">FIRE</span>
+      </div>
+      <div class="bar-track">
+        <div id="tgt-hp-bar" class="bar-fill" style="width:100%;background:linear-gradient(90deg,#e63946,#ff6b6b);"></div>
+      </div>
+      <div class="stagger-row">
+        <span id="tgt-stagger-lbl">STAGGER</span>
+        <span id="tgt-stagger-pct">0%</span>
+      </div>
+      <div class="bar-track" style="height:5px;margin-top:2px;">
+        <div id="tgt-stagger-bar" class="bar-fill" style="width:0%;background:linear-gradient(90deg,#f59f00,#ffd43b);"></div>
+      </div>
     </div>
-    <div class="bar-track">
-      <div id="tgt-hp-bar" class="bar-fill" style="width:100%;background:linear-gradient(90deg,#e63946,#ff6b6b);"></div>
-    </div>
-    <div class="stagger-row">
-      <span id="tgt-stagger-lbl">STAGGER</span>
-      <span id="tgt-stagger-pct">0%</span>
-    </div>
-    <div class="bar-track" style="height:6px;margin-top:2px;">
-      <div id="tgt-stagger-bar" class="bar-fill" style="width:0%;background:linear-gradient(90deg,#f59f00,#ffd43b);"></div>
-    </div>
+    <div id="event-toast"></div>
   </div>
 
-  <!-- Top Right: RuneScape Mobile Drawer Tabs -->
+  <!-- Top Right: Compact RuneScape Menu Strip + Collapsible Drawer -->
   <div id="top-right" class="interactive">
     <div class="tab-strip">
       <button class="tab-btn" data-tab="skills">Skills</button>
@@ -634,84 +725,74 @@
     <div id="dialog-text"></div>
   </div>
 
-  <!-- Bottom Left: Log & Virtual Joystick -->
+  <!-- Bottom Left: Ghostly Virtual Thumbstick -->
   <div id="bottom-left">
-    <div id="log-box" class="ff-panel"></div>
     <div id="joystick-zone" class="interactive">
       <div id="joystick-knob"></div>
     </div>
   </div>
 
-  <!-- Bottom Center: FF7 Remake Party Status Card -->
+  <!-- Bottom Center: Ultra-Slim FF7 Remake 2-Row Status Strip -->
   <div id="party-card" class="ff-panel interactive">
     <div class="party-head">
       <span class="hero-name">SOLDIER 1ST</span>
       <span class="weapon-tag" id="weapon-tag">Iron Buster Sword</span>
     </div>
-    <div class="stat-line">
-      <span class="stat-lbl">HP</span>
-      <div class="bar-track" style="margin:0;flex:1;"><div id="hp-bar" class="bar-fill" style="width:100%;background:var(--hp);"></div></div>
-      <span class="stat-val" id="hp-val">120/120</span>
-    </div>
-    <div class="stat-line">
-      <span class="stat-lbl">MP</span>
-      <div class="bar-track" style="margin:0;flex:1;"><div id="mp-bar" class="bar-fill" style="width:100%;background:var(--mp);"></div></div>
-      <span class="stat-val" id="mp-val">60/60</span>
-    </div>
-    <div class="stat-line">
-      <span class="stat-lbl">ATB</span>
-      <div class="atb-segs">
-        <div class="atb-seg"><div id="atb-1" class="atb-seg-fill" style="width:100%;"></div></div>
-        <div class="atb-seg"><div id="atb-2" class="atb-seg-fill" style="width:0%;"></div></div>
+    <div class="stat-grid">
+      <div class="mini-stat">
+        <div class="mini-stat-top"><span>HP</span><span id="hp-val">120/120</span></div>
+        <div class="bar-track" style="margin-top:2px;"><div id="hp-bar" class="bar-fill" style="width:100%;background:var(--hp);"></div></div>
       </div>
-      <span class="stat-val" id="atb-val">1 BAR</span>
-    </div>
-    <div class="stat-line">
-      <span class="stat-lbl" style="color:var(--limit);">LIM</span>
-      <div class="bar-track" style="margin:0;flex:1;"><div id="lim-bar" class="bar-fill" style="width:35%;background:linear-gradient(90deg,#ff6b35,#ffd43b);"></div></div>
-      <span class="stat-val" id="lim-val" style="color:var(--limit);">35%</span>
+      <div class="mini-stat">
+        <div class="mini-stat-top"><span>MP</span><span id="mp-val">60/60</span></div>
+        <div class="bar-track" style="margin-top:2px;"><div id="mp-bar" class="bar-fill" style="width:100%;background:var(--mp);"></div></div>
+      </div>
+      <div class="mini-stat">
+        <div class="mini-stat-top"><span>ATB</span><span id="atb-val">1 BAR</span></div>
+        <div class="atb-segs">
+          <div class="atb-seg"><div id="atb-1" class="atb-seg-fill" style="width:100%;"></div></div>
+          <div class="atb-seg"><div id="atb-2" class="atb-seg-fill" style="width:0%;"></div></div>
+        </div>
+      </div>
+      <div class="mini-stat">
+        <div class="mini-stat-top"><span style="color:var(--limit);">LIM</span><span id="lim-val" style="color:var(--limit);">35%</span></div>
+        <div class="bar-track" style="margin-top:2px;"><div id="lim-bar" class="bar-fill" style="width:35%;background:linear-gradient(90deg,#ff6b35,#ffd43b);"></div></div>
+      </div>
     </div>
   </div>
 
-  <!-- Bottom Right: FF7 Remake Materia & Limit Command Deck -->
+  <!-- Bottom Right: Compact Circular Materia & Action Orb Deck -->
   <div id="cmd-deck" class="interactive">
     <div class="cmd-row">
-      <button class="cmd-btn" id="btn-interact" title="Interact / Attack Nearest (E)">
-        <span class="orb" style="color:var(--mako);background:var(--mako);"></span>
+      <button class="orb-btn" id="btn-limit" title="Limit Break: Cross-Slash (Q)">
+        <span class="dot" style="color:var(--limit);background:var(--limit);"></span>
+        <span id="limit-lbl">LIM</span>
+      </button>
+      <button class="orb-btn" id="btn-braver" data-ability="4" title="Braver Slash (Space / 5)">
+        <span class="dot" style="color:var(--cyan);background:var(--cyan);"></span>
+        BRAV
+      </button>
+      <button class="orb-btn primary" id="btn-interact" title="Interact / Attack Nearest (E)">
+        <span class="dot" style="color:var(--mako);background:var(--mako);"></span>
         ACT
-        <span class="cost">NEAR</span>
-      </button>
-      <button class="cmd-btn" id="btn-braver" data-ability="4" title="Braver Buster Slash (5 / Space)">
-        <span class="orb" style="color:var(--cyan);background:var(--cyan);"></span>
-        BRAVER
-        <span class="cost">1 ATB</span>
-      </button>
-      <button class="cmd-btn" id="btn-limit" title="Cross-Slash Limit Break (Q)">
-        <span class="orb" style="color:var(--limit);background:var(--limit);"></span>
-        LIMIT
-        <span class="cost" id="limit-cost">35%</span>
       </button>
     </div>
     <div class="cmd-row">
-      <button class="cmd-btn" data-ability="0" title="Fire Materia (1)">
-        <span class="orb" style="color:#ff4d2e;background:#ff4d2e;"></span>
+      <button class="orb-btn" data-ability="0" title="Fire Materia (1)">
+        <span class="dot" style="color:#ff4d2e;background:#ff4d2e;"></span>
         FIRE
-        <span class="cost">12 MP</span>
       </button>
-      <button class="cmd-btn" data-ability="1" title="Blizzard Materia (2)">
-        <span class="orb" style="color:#4cd9ff;background:#4cd9ff;"></span>
+      <button class="orb-btn" data-ability="1" title="Blizzard Materia (2)">
+        <span class="dot" style="color:#4cd9ff;background:#4cd9ff;"></span>
         ICE
-        <span class="cost">12 MP</span>
       </button>
-      <button class="cmd-btn" data-ability="2" title="Thunder Materia (3)">
-        <span class="orb" style="color:#ffe438;background:#ffe438;"></span>
+      <button class="orb-btn" data-ability="2" title="Thunder Materia (3)">
+        <span class="dot" style="color:#ffe438;background:#ffe438;"></span>
         VOLT
-        <span class="cost">12 MP</span>
       </button>
-      <button class="cmd-btn" data-ability="3" title="Cure Materia (4)">
-        <span class="orb" style="color:#2df57a;background:#2df57a;"></span>
+      <button class="orb-btn" data-ability="3" title="Cure Materia (4)">
+        <span class="dot" style="color:#2df57a;background:#2df57a;"></span>
         CURE
-        <span class="cost">10 MP</span>
       </button>
     </div>
   </div>
@@ -722,6 +803,8 @@ const SAVE_KEY = 'makorealm_save_v1';
 let engineReady = false;
 let activeTab = null;
 let latestState = null;
+let lastToastText = '';
+let toastTimer = null;
 
 var Module = {
   canvas: document.getElementById('canvas'),
@@ -755,6 +838,7 @@ function resizeCanvas() {
   Module._mr_set_viewport(w, h);
 }
 window.addEventListener('resize', resizeCanvas);
+window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 180));
 
 function autoSave() {
   if (!engineReady) return;
@@ -762,8 +846,18 @@ function autoSave() {
   if (s && s.startsWith('MR1|')) localStorage.setItem(SAVE_KEY, s);
 }
 
+function showToast(msg) {
+  if (!msg || msg === lastToastText) return;
+  lastToastText = msg;
+  const el = document.getElementById('event-toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
 // ============================================================================
-// Pointer / Touch Controls on 3D Viewport (Tap to Move/Interact, Drag to Orbit)
+// Pointer / Touch Controls on 3D Viewport (Tap, Drag-Orbit, Pinch-to-Zoom)
 // ============================================================================
 const canvasEl = document.getElementById('canvas');
 const activePtrs = new Map();
@@ -857,6 +951,7 @@ joyZone.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
   joyActive = true;
   joyPtrId = e.pointerId;
+  joyZone.classList.add('active');
   joyZone.setPointerCapture(e.pointerId);
   updateJoystick(e.clientX, e.clientY);
 });
@@ -867,6 +962,7 @@ joyZone.addEventListener('pointermove', (e) => {
 const releaseJoy = () => {
   joyActive = false;
   joyPtrId = null;
+  joyZone.classList.remove('active');
   joyKnob.style.transform = 'translate(-50%, -50%)';
   if (engineReady) Module._mr_set_joystick(0, 0);
 };
@@ -890,8 +986,9 @@ document.getElementById('btn-interact').addEventListener('click', () => {
 });
 document.getElementById('btn-save').addEventListener('click', () => {
   autoSave();
+  showToast('Progress saved locally.');
   const b = document.getElementById('btn-save');
-  b.textContent = 'Saved!';
+  b.textContent = 'Saved';
   setTimeout(() => b.textContent = 'Save', 1200);
 });
 
@@ -917,13 +1014,13 @@ function renderDrawer(st) {
       <div class="skill-grid">${st.skills.map(s => `
         <div class="skill-cell">
           <div class="skill-top"><span>${s.name}</span><span class="skill-lvl">Lv ${s.level}</span></div>
-          <div class="bar-track" style="height:5px;margin-top:4px;">
+          <div class="bar-track" style="height:4px;margin-top:3px;">
             <div class="bar-fill" style="width:${Math.round(s.pct*100)}%;background:linear-gradient(90deg,var(--cyan),var(--mako));"></div>
           </div>
         </div>`).join('')}</div>`;
   } else if (activeTab === 'bag') {
-    drawer.innerHTML = `<div class="drawer-title"><span>Inventory (Tap to Use/Equip)</span><span>${st.player.gil} Gil</span></div>
-      <div style="font-size:0.70rem;color:var(--muted);margin-bottom:6px;">
+    drawer.innerHTML = `<div class="drawer-title"><span>Inventory (Tap to Use)</span><span>${st.player.gil} Gil</span></div>
+      <div style="font-size:0.64rem;color:var(--muted);margin-bottom:5px;">
         Wep: <b style="color:#fff">${st.player.weapon}</b> &bull; Arm: <b style="color:#fff">${st.player.armor}</b>
       </div>
       <div class="inv-grid">${st.inventory.map(sl => sl.id > 0 ? `
@@ -957,42 +1054,37 @@ function drawMinimap(st) {
   const w = c.width, h = c.height, cx = w * 0.5, cy = h * 0.5;
   ctx.clearRect(0, 0, w, h);
 
-  // Subtle radar rings
   ctx.strokeStyle = 'rgba(56,214,255,0.18)';
   ctx.lineWidth = 1;
-  [18, 36, 52].forEach(r => { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); });
+  [16, 32, 45].forEach(r => { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); });
 
-  const scale = 1.25;
+  const scale = 1.05;
   const px = st.player.x, pz = st.player.z;
 
-  // Citadel center marker
   const citX = cx + (0 - px) * scale;
   const citY = cy + (0 - pz) * scale;
   ctx.fillStyle = 'rgba(34,245,208,0.45)';
-  ctx.beginPath(); ctx.arc(citX, citY, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(citX, citY, 4.2, 0, Math.PI * 2); ctx.fill();
 
-  // Skilling nodes
   for (const n of st.minimap.nodes) {
     const mx = cx + (n.x - px) * scale;
     const my = cy + (n.z - pz) * scale;
-    if (Math.hypot(mx - cx, my - cy) > 51) continue;
+    if (Math.hypot(mx - cx, my - cy) > 44) continue;
     ctx.fillStyle = (n.t === 4) ? '#22f5d0' : (n.t === 5 || n.t === 6) ? '#4ea8ff' : '#74c69d';
     ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
   }
-  // Enemies & Boss
   for (const e of st.minimap.enemies) {
     const mx = cx + (e.x - px) * scale;
     const my = cy + (e.z - pz) * scale;
-    if (Math.hypot(mx - cx, my - cy) > 51) continue;
+    if (Math.hypot(mx - cx, my - cy) > 44) continue;
     ctx.fillStyle = e.boss ? '#ffd43b' : '#ff4757';
-    ctx.beginPath(); ctx.arc(mx, my, e.boss ? 4.2 : 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(mx, my, e.boss ? 3.8 : 2.3, 0, Math.PI * 2); ctx.fill();
   }
-  // Player arrow
   ctx.save();
   ctx.translate(cx, cy);
   ctx.rotate(st.player.yaw);
   ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(-4, -4); ctx.lineTo(4, -4); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, 5); ctx.lineTo(-3.5, -3.5); ctx.lineTo(3.5, -3.5); ctx.closePath(); ctx.fill();
   ctx.restore();
 }
 
@@ -1006,16 +1098,15 @@ function syncHudLoop(ts) {
   if (!raw) return;
   let st;
   try { st = JSON.parse(raw); } catch { return; }
+  if (!st.player) return;
   latestState = st;
 
-  // Zone & top-left stats
   document.getElementById('biome-name').textContent = st.biome;
   document.getElementById('cb-lvl').textContent = st.player.combatLevel;
   document.getElementById('ttl-lvl').textContent = st.player.totalLevel;
   document.getElementById('gil-val').textContent = st.player.gil;
   drawMinimap(st);
 
-  // Party Status Card
   const p = st.player;
   document.getElementById('weapon-tag').textContent = p.weapon;
   document.getElementById('hp-bar').style.width = `${Math.round((p.hp / Math.max(1, p.maxHp)) * 100)}%`;
@@ -1033,30 +1124,27 @@ function syncHudLoop(ts) {
   const limPct = Math.floor(p.limit);
   document.getElementById('lim-bar').style.width = `${limPct}%`;
   document.getElementById('lim-val').textContent = limPct >= 100 ? 'MAX!' : `${limPct}%`;
-  document.getElementById('limit-cost').textContent = limPct >= 100 ? 'READY!' : `${limPct}%`;
+  document.getElementById('limit-lbl').textContent = limPct >= 100 ? 'LIMIT!' : `${limPct}%`;
   document.getElementById('btn-limit').classList.toggle('limit-ready', limPct >= 100);
 
-  // Dim ATB buttons when < 1 ATB bar
   document.querySelectorAll('[data-ability]').forEach(btn => {
     btn.classList.toggle('dim', p.atb < 100);
   });
 
-  // Target Enemy Frame
   const tf = document.getElementById('target-frame');
   if (st.target) {
     tf.classList.add('visible');
     tf.classList.toggle('staggered', st.target.staggered);
-    document.getElementById('tgt-name').textContent = `${st.target.name}  Lv.${st.target.level}`;
+    document.getElementById('tgt-name').textContent = `${st.target.name} Lv.${st.target.level}`;
     document.getElementById('tgt-weak').textContent = `WEAK: ${st.target.weakness}`;
     document.getElementById('tgt-hp-bar').style.width = `${Math.round((st.target.hp / Math.max(1, st.target.maxHp)) * 100)}%`;
-    document.getElementById('tgt-stagger-lbl').textContent = st.target.staggered ? 'STAGGERED (x2 DMG!)' : 'STAGGER';
+    document.getElementById('tgt-stagger-lbl').textContent = st.target.staggered ? 'STAGGERED x2!' : 'STAGGER';
     document.getElementById('tgt-stagger-pct').textContent = `${Math.round(st.target.stagger)}%`;
     document.getElementById('tgt-stagger-bar').style.width = `${Math.round(st.target.stagger)}%`;
   } else {
     tf.classList.remove('visible');
   }
 
-  // NPC Dialog
   const dlg = document.getElementById('dialog-box');
   if (st.dialog && st.dialog.text) {
     dlg.classList.add('visible');
@@ -1066,16 +1154,16 @@ function syncHudLoop(ts) {
     dlg.classList.remove('visible');
   }
 
-  // Log Feed
-  document.getElementById('log-box').innerHTML = st.logs.map(l => `<div>${l}</div>`).join('');
+  // Show only the latest event as an auto-fading sleek toast!
+  if (st.logs && st.logs.length) {
+    showToast(st.logs[st.logs.length - 1]);
+  }
 
-  // Floating 3D-Projected Damage & XP Drops
   const fl = document.getElementById('floating-layer');
   fl.innerHTML = (st.floating || []).map(f =>
     `<div class="float-txt ${f.big ? 'big' : ''}" style="left:${(f.nx*100).toFixed(2)}%;top:${(f.ny*100).toFixed(2)}%;color:${f.c};opacity:${f.a.toFixed(2)};">${f.t}</div>`
   ).join('');
 
-  // Procedural WebAudio SFX driven by C++ engine SoundCues
   if (st.sounds && st.sounds.length) {
     for (const c of st.sounds) playWebSfx(c);
   }
@@ -1141,20 +1229,20 @@ function playTone(f0, f1, dur, type, vol, delay = 0) {
 function playWebSfx(cue) {
   if (!audioCtx || audioCtx.state !== 'running') return;
   switch (cue) {
-    case 0: playTone(520, 140, 0.14, 'sawtooth', 0.12); break; // SwordHit
-    case 1: playTone(260, 80, 0.30, 'sawtooth', 0.14); break;  // Fire
-    case 2: playTone(1280, 2000, 0.24, 'triangle', 0.11); break; // Ice
-    case 3: playTone(880, 90, 0.32, 'sawtooth', 0.14); break;  // Thunder
-    case 4: [523,659,784,1046].forEach((f,i)=>playTone(f,f,0.22,'sine',0.09,i*0.06)); break; // Cure
-    case 5: playTone(220, 880, 0.38, 'sawtooth', 0.16); playTone(880, 180, 0.35, 'triangle', 0.14, 0.15); break; // Limit
-    case 6: playTone(1450, 920, 0.11, 'triangle', 0.10); break; // Mine
-    case 7: playTone(190, 90, 0.11, 'triangle', 0.12); break;   // Chop
-    case 8: playTone(560, 740, 0.16, 'sine', 0.08); break;      // Fish
-    case 9: playTone(1320, 1260, 0.24, 'sine', 0.12); break;    // Anvil
-    case 10:[523,659,784,1046].forEach((f,i)=>playTone(f,f,0.24,'triangle',0.12,i*0.09)); break; // LevelUp
-    case 11: playTone(980, 220, 0.30, 'sawtooth', 0.15); break; // StaggerBreak
-    case 12: playTone(160, 70, 0.14, 'sawtooth', 0.12); break;  // EnemyHit
-    case 13: playTone(740, 988, 0.12, 'sine', 0.09); break;     // Pickup
+    case 0: playTone(520, 140, 0.14, 'sawtooth', 0.12); break;
+    case 1: playTone(260, 80, 0.30, 'sawtooth', 0.14); break;
+    case 2: playTone(1280, 2000, 0.24, 'triangle', 0.11); break;
+    case 3: playTone(880, 90, 0.32, 'sawtooth', 0.14); break;
+    case 4: [523,659,784,1046].forEach((f,i)=>playTone(f,f,0.22,'sine',0.09,i*0.06)); break;
+    case 5: playTone(220, 880, 0.38, 'sawtooth', 0.16); playTone(880, 180, 0.35, 'triangle', 0.14, 0.15); break;
+    case 6: playTone(1450, 920, 0.11, 'triangle', 0.10); break;
+    case 7: playTone(190, 90, 0.11, 'triangle', 0.12); break;
+    case 8: playTone(560, 740, 0.16, 'sine', 0.08); break;
+    case 9: playTone(1320, 1260, 0.24, 'sine', 0.12); break;
+    case 10:[523,659,784,1046].forEach((f,i)=>playTone(f,f,0.24,'triangle',0.12,i*0.09)); break;
+    case 11: playTone(980, 220, 0.30, 'sawtooth', 0.15); break;
+    case 12: playTone(160, 70, 0.14, 'sawtooth', 0.12); break;
+    case 13: playTone(740, 988, 0.12, 'sine', 0.09); break;
   }
 }
 </script>
