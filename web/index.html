@@ -12,9 +12,9 @@
 <title>MAKO REALM — RuneScape x FF7 Remake</title>
 <style>
   :root {
-    --bg-glass: rgba(5, 14, 28, 0.62);
-    --bg-glass-strong: rgba(5, 13, 27, 0.86);
-    --border-cyan: rgba(52, 224, 255, 0.42);
+    --bg-glass: rgba(5, 14, 28, 0.64);
+    --bg-glass-strong: rgba(5, 13, 27, 0.88);
+    --border-cyan: rgba(52, 224, 255, 0.44);
     --mako: #22f5d0;
     --cyan: #38d6ff;
     --hp: #35e88b;
@@ -33,6 +33,7 @@
     -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
+  input { user-select: text; -webkit-user-select: text; }
 
   html, body {
     margin: 0;
@@ -60,7 +61,7 @@
   #splash {
     position: fixed;
     inset: 0;
-    z-index: 100;
+    z-index: 120;
     background: radial-gradient(circle at 50% 42%, #0d2742 0%, #050c19 65%, #02050c 100%);
     display: flex;
     flex-direction: column;
@@ -105,21 +106,12 @@
     100% { transform: translateX(260%); }
   }
 
-  /* HUD Layer */
-  #hud {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 10;
-  }
-  .interactive { pointer-events: auto; }
-
   .ff-panel {
     background: var(--bg-glass);
     border: 1px solid var(--border-cyan);
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.42), inset 0 0 12px rgba(56, 214, 255, 0.06);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45), inset 0 0 12px rgba(56, 214, 255, 0.06);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     position: relative;
   }
   .ff-panel::before {
@@ -127,15 +119,161 @@
     position: absolute;
     top: -1px;
     left: 0;
-    width: 24px;
+    width: 26px;
     height: 2px;
     background: var(--mako);
     box-shadow: 0 0 6px var(--mako);
   }
 
   /* =========================================================================
-     TOP-LEFT: Compact Radar Minimap + Slim Zone Pill
+     LIVE 3D CHARACTER CREATOR OVERLAY (FF7 Remake Style!)
      ========================================================================= */
+  #creator-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    pointer-events: none;
+    display: none;
+    align-items: center;
+    justify-content: flex-end;
+    padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  #creator-overlay.visible { display: flex; }
+
+  .creator-badge {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top));
+    left: max(16px, env(safe-area-inset-left));
+    pointer-events: none;
+  }
+  .creator-badge h2 {
+    margin: 0;
+    font-size: clamp(1.05rem, 2.5vw, 1.55rem);
+    letter-spacing: 0.18em;
+    color: #fff;
+    text-shadow: 0 0 16px rgba(34, 245, 208, 0.7);
+  }
+  .creator-badge div {
+    font-size: 0.68rem;
+    letter-spacing: 0.14em;
+    color: var(--mako);
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  #creator-card {
+    pointer-events: auto;
+    width: min(370px, 50vw);
+    max-height: calc(100dvh - 20px);
+    overflow-y: auto;
+    padding: 12px 14px;
+    border-radius: 6px;
+    background: rgba(5, 13, 27, 0.84);
+    touch-action: pan-y;
+  }
+  .cc-row { margin-bottom: 9px; }
+  .cc-lbl {
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--mako);
+    text-transform: uppercase;
+    margin-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+  }
+  #cc-name {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--border-cyan);
+    background: rgba(4, 12, 24, 0.85);
+    color: #fff;
+    font-size: 0.86rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    outline: none;
+  }
+  #cc-name:focus { border-color: var(--mako); box-shadow: 0 0 10px rgba(34, 245, 208, 0.35); }
+
+  .pill-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .pill-btn {
+    flex: 1 1 auto;
+    min-width: 64px;
+    padding: 5px 7px;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 214, 255, 0.28);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+    font-size: 0.68rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.14s ease;
+  }
+  .pill-btn.active {
+    background: rgba(34, 245, 208, 0.24);
+    border-color: var(--mako);
+    color: #fff;
+    box-shadow: 0 0 10px rgba(34, 245, 208, 0.32);
+  }
+  .pill-sub { display: block; font-size: 0.58rem; color: var(--muted); font-weight: 600; margin-top: 1px; }
+  .pill-btn.active .pill-sub { color: #c7fff4; }
+
+  .swatch-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.32);
+    cursor: pointer;
+    transition: transform 0.12s, border-color 0.12s;
+  }
+  .swatch.active {
+    border-color: var(--mako);
+    transform: scale(1.18);
+    box-shadow: 0 0 10px var(--mako);
+  }
+
+  #cc-begin {
+    width: 100%;
+    margin-top: 6px;
+    padding: 10px;
+    border-radius: 5px;
+    border: 1.5px solid var(--mako);
+    background: linear-gradient(90deg, rgba(24, 154, 196, 0.65), rgba(34, 245, 208, 0.55));
+    color: #fff;
+    font-size: 0.84rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    cursor: pointer;
+    box-shadow: 0 0 18px rgba(34, 245, 208, 0.42);
+  }
+  #cc-begin:active { transform: scale(0.98); }
+
+  /* =========================================================================
+     GAMEPLAY HUD LAYER
+     ========================================================================= */
+  #hud {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+    transition: opacity 0.25s ease;
+  }
+  #hud.hidden { opacity: 0; pointer-events: none; visibility: hidden; }
+  .interactive { pointer-events: auto; }
+
+  /* TOP-LEFT */
   #top-left {
     position: absolute;
     top: max(8px, env(safe-area-inset-top));
@@ -166,10 +304,7 @@
     color: var(--mako);
     text-shadow: 0 0 4px #000;
   }
-  #zone-card {
-    padding: 5px 10px;
-    border-radius: 4px 10px 4px 4px;
-  }
+  #zone-card { padding: 5px 10px; border-radius: 4px 10px 4px 4px; }
   #biome-name {
     font-size: 0.78rem;
     font-weight: 700;
@@ -189,9 +324,7 @@
   .zone-meta b { color: var(--mako); font-weight: 700; }
   .gil-val { color: var(--limit) !important; }
 
-  /* =========================================================================
-     TOP-CENTER: Target Enemy Frame & Auto-Fading Event Toast
-     ========================================================================= */
+  /* TOP-CENTER */
   #top-center {
     position: absolute;
     top: max(8px, env(safe-area-inset-top));
@@ -201,10 +334,10 @@
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    max-width: 40vw;
+    max-width: 38vw;
   }
   #target-frame {
-    width: min(280px, 38vw);
+    width: min(280px, 36vw);
     padding: 6px 10px;
     border-radius: 4px;
     border-color: rgba(255, 92, 92, 0.68);
@@ -242,10 +375,7 @@
     overflow: hidden;
     margin-top: 4px;
   }
-  .bar-fill {
-    height: 100%;
-    transition: width 0.12s ease-out;
-  }
+  .bar-fill { height: 100%; transition: width 0.12s ease-out; }
   .stagger-row {
     display: flex;
     justify-content: space-between;
@@ -255,35 +385,27 @@
     letter-spacing: 0.07em;
     font-weight: 700;
   }
-
-  /* Auto-fading single-line Event Toast (replaces permanent clutter log!) */
   #event-toast {
     padding: 4px 12px;
     border-radius: 999px;
-    background: rgba(5, 14, 28, 0.72);
+    background: rgba(5, 14, 28, 0.74);
     border: 1px solid rgba(34, 245, 208, 0.35);
     color: #dff8ff;
     font-size: 0.70rem;
     font-weight: 600;
-    letter-spacing: 0.02em;
     text-align: center;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: min(420px, 52vw);
+    max-width: min(380px, 44vw);
     opacity: 0;
     transform: translateY(-4px);
     transition: opacity 0.35s ease, transform 0.35s ease;
     pointer-events: none;
   }
-  #event-toast.show {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  #event-toast.show { opacity: 1; transform: translateY(0); }
 
-  /* =========================================================================
-     TOP-RIGHT: Compact Menu Strip + Collapsible Drawer
-     ========================================================================= */
+  /* TOP-RIGHT */
   #top-right {
     position: absolute;
     top: max(8px, env(safe-area-inset-top));
@@ -293,24 +415,20 @@
     align-items: flex-end;
     gap: 6px;
   }
-  .tab-strip {
-    display: flex;
-    gap: 4px;
-  }
+  .tab-strip { display: flex; gap: 4px; }
   .tab-btn {
     background: var(--bg-glass);
     border: 1px solid var(--border-cyan);
     color: var(--text);
-    padding: 5px 9px;
-    font-size: 0.68rem;
+    padding: 5px 8px;
+    font-size: 0.66rem;
     font-weight: 700;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     border-radius: 4px;
     cursor: pointer;
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    transition: all 0.14s ease;
   }
   .tab-btn:hover, .tab-btn.active {
     background: rgba(34, 245, 208, 0.24);
@@ -319,13 +437,14 @@
     box-shadow: 0 0 10px rgba(34, 245, 208, 0.35);
   }
   #drawer {
-    width: min(278px, 76vw);
-    max-height: min(56dvh, 320px);
+    width: min(292px, 76vw);
+    max-height: min(58dvh, 330px);
     overflow-y: auto;
     padding: 9px 11px;
     border-radius: 6px;
     background: var(--bg-glass-strong);
     display: none;
+    touch-action: pan-y;
   }
   #drawer.open { display: block; }
   .drawer-title {
@@ -338,29 +457,30 @@
     display: flex;
     justify-content: space-between;
   }
-  .skill-grid {
+  .skill-grid, .style-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 5px;
   }
-  .skill-cell {
+  .skill-cell, .style-card {
     background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(56, 214, 255, 0.22);
-    padding: 5px 7px;
+    border: 1px solid rgba(56, 214, 255, 0.24);
+    padding: 6px 7px;
     border-radius: 4px;
   }
-  .skill-top {
-    display: flex;
-    justify-content: space-between;
-    font-size: 0.70rem;
-    font-weight: 700;
+  .style-card { cursor: pointer; text-align: left; color: var(--text); }
+  .style-card.active {
+    background: rgba(34, 245, 208, 0.22);
+    border-color: var(--mako);
+    box-shadow: 0 0 10px rgba(34, 245, 208, 0.3);
   }
+  .style-name { font-size: 0.72rem; font-weight: 800; color: #fff; }
+  .style-xp { font-size: 0.62rem; color: var(--mako); font-weight: 700; margin-top: 2px; }
+  .style-desc { font-size: 0.58rem; color: var(--muted); margin-top: 2px; }
+
+  .skill-top { display: flex; justify-content: space-between; font-size: 0.70rem; font-weight: 700; }
   .skill-lvl { color: var(--mako); }
-  .inv-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 4px;
-  }
+  .inv-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
   .inv-slot {
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(56, 214, 255, 0.25);
@@ -371,12 +491,12 @@
     flex-direction: column;
     justify-content: space-between;
     cursor: pointer;
-    font-size: 0.60rem;
+    font-size: 0.59rem;
     text-align: center;
   }
   .inv-slot:hover { border-color: var(--mako); background: rgba(34, 245, 208, 0.12); }
   .inv-slot.empty { opacity: 0.3; cursor: default; }
-  .inv-count { color: var(--limit); font-weight: 800; font-size: 0.68rem; }
+  .inv-count { color: var(--limit); font-weight: 800; font-size: 0.66rem; }
   .recipe-row, .quest-row {
     background: rgba(255,255,255,0.04);
     border: 1px solid rgba(56,214,255,0.22);
@@ -385,8 +505,8 @@
     margin-bottom: 5px;
   }
   .recipe-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-  .recipe-name { font-size: 0.73rem; font-weight: 700; }
-  .recipe-req { font-size: 0.64rem; color: var(--muted); margin-top: 2px; }
+  .recipe-name { font-size: 0.72rem; font-weight: 700; }
+  .recipe-req { font-size: 0.63rem; color: var(--muted); margin-top: 2px; }
   .craft-btn {
     background: rgba(34, 245, 208, 0.22);
     border: 1px solid var(--mako);
@@ -400,9 +520,7 @@
   .craft-btn:disabled { opacity: 0.35; cursor: not-allowed; }
   .quest-done { color: var(--hp); font-weight: 800; }
 
-  /* =========================================================================
-     BOTTOM-LEFT: Subtle Ghostly Floating Virtual Thumbstick
-     ========================================================================= */
+  /* BOTTOM-LEFT */
   #bottom-left {
     position: absolute;
     bottom: max(12px, env(safe-area-inset-bottom));
@@ -434,15 +552,13 @@
     pointer-events: none;
   }
 
-  /* =========================================================================
-     BOTTOM-CENTER: Ultra-Slim FF7 Remake 2-Row Status Strip (Zero Overlap!)
-     ========================================================================= */
+  /* BOTTOM-CENTER */
   #party-card {
     position: absolute;
     bottom: max(10px, env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
-    width: min(286px, 38vw);
+    width: min(290px, 38vw);
     padding: 6px 10px;
     border-radius: 5px;
   }
@@ -450,63 +566,41 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 6px;
     margin-bottom: 4px;
   }
   .hero-name {
     font-size: 0.72rem;
     font-weight: 800;
-    letter-spacing: 0.10em;
+    letter-spacing: 0.08em;
     color: #fff;
-  }
-  .weapon-tag {
-    font-size: 0.64rem;
-    color: var(--mako);
-    font-weight: 700;
+    text-transform: uppercase;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 58%;
   }
-  .stat-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 5px 10px;
+  .style-pill {
+    font-size: 0.58rem;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: rgba(34, 245, 208, 0.18);
+    border: 1px solid rgba(34, 245, 208, 0.45);
+    color: var(--mako);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    white-space: nowrap;
   }
-  .mini-stat {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .mini-stat-top {
-    display: flex;
-    justify-content: space-between;
-    font-size: 0.62rem;
-    font-weight: 700;
-    line-height: 1;
-  }
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 10px; }
+  .mini-stat { display: flex; flex-direction: column; gap: 2px; }
+  .mini-stat-top { display: flex; justify-content: space-between; font-size: 0.62rem; font-weight: 700; line-height: 1; }
   .mini-stat-top span:first-child { color: var(--muted); }
   .mini-stat-top span:last-child { font-variant-numeric: tabular-nums; }
-  .atb-segs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 3px;
-    margin-top: 2px;
-  }
-  .atb-seg {
-    height: 5px;
-    background: rgba(255, 255, 255, 0.14);
-    border-radius: 2px;
-    overflow: hidden;
-  }
-  .atb-seg-fill {
-    height: 100%;
-    background: linear-gradient(90deg, #1b9dff, #3bf8ff);
-    box-shadow: 0 0 6px rgba(59, 248, 255, 0.65);
-  }
+  .atb-segs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-top: 2px; }
+  .atb-seg { height: 5px; background: rgba(255, 255, 255, 0.14); border-radius: 2px; overflow: hidden; }
+  .atb-seg-fill { height: 100%; background: linear-gradient(90deg, #1b9dff, #3bf8ff); box-shadow: 0 0 6px rgba(59, 248, 255, 0.65); }
 
-  /* =========================================================================
-     BOTTOM-RIGHT: Ergonomic Circular Action & Materia Orb Cluster
-     ========================================================================= */
+  /* BOTTOM-RIGHT */
   #cmd-deck {
     position: absolute;
     bottom: max(10px, env(safe-area-inset-bottom));
@@ -516,11 +610,7 @@
     align-items: flex-end;
     gap: 6px;
   }
-  .cmd-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
+  .cmd-row { display: flex; align-items: center; gap: 6px; }
   .orb-btn {
     width: 46px;
     height: 46px;
@@ -539,17 +629,10 @@
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-    transition: transform 0.1s ease, opacity 0.15s ease, box-shadow 0.15s ease;
     padding: 0;
   }
   .orb-btn:active { transform: scale(0.91); }
-  .orb-btn .dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    margin-bottom: 2px;
-    box-shadow: 0 0 8px currentColor;
-  }
+  .orb-btn .dot { width: 10px; height: 10px; border-radius: 50%; margin-bottom: 2px; box-shadow: 0 0 8px currentColor; }
   .orb-btn.primary {
     width: 52px;
     height: 52px;
@@ -570,7 +653,6 @@
     to   { box-shadow: 0 0 22px rgba(34, 245, 208, 0.95); transform: scale(1.05); }
   }
 
-  /* NPC Dialog Toast */
   #dialog-box {
     position: absolute;
     bottom: 78px;
@@ -586,7 +668,6 @@
   #dialog-npc { font-size: 0.68rem; font-weight: 800; color: var(--mako); letter-spacing: 0.08em; text-transform: uppercase; }
   #dialog-text { font-size: 0.76rem; margin-top: 3px; line-height: 1.32; color: #f2f9ff; }
 
-  /* Floating 3D-Projected Damage Numbers & RuneScape XP Drops */
   #floating-layer {
     position: fixed;
     inset: 0;
@@ -605,32 +686,28 @@
   }
   .float-txt.big { font-size: 1.18rem; letter-spacing: 0.07em; }
 
-  /* =========================================================================
-     MOBILE LANDSCAPE & SMALL HEIGHT TUNING (iPhone / Android Safari & PWA)
-     Triggers whenever height <= 520px OR width <= 920px!
-     ========================================================================= */
+  /* MOBILE LANDSCAPE TUNING */
   @media (max-height: 520px), (max-width: 920px) {
     #minimap-wrap { width: 58px; height: 58px; }
     #zone-card { padding: 4px 8px; }
     #biome-name { font-size: 0.66rem; }
     .zone-meta { font-size: 0.60rem; gap: 7px; }
 
-    .tab-btn { padding: 4px 7px; font-size: 0.60rem; letter-spacing: 0.04em; }
-    #drawer { width: min(250px, 56vw); max-height: 62dvh; padding: 7px 9px; }
+    .tab-btn { padding: 4px 6px; font-size: 0.58rem; letter-spacing: 0.03em; }
+    #drawer { width: min(262px, 56vw); max-height: 62dvh; padding: 7px 9px; }
 
     #joystick-zone { width: 78px; height: 78px; }
     #joystick-knob { width: 32px; height: 32px; }
 
-    /* Keep Party Strip ultra-slim & clearly left-of-center so ZERO overlap with right orbs */
     #party-card {
-      width: min(210px, 30vw);
+      width: min(215px, 31vw);
       padding: 4px 8px;
       left: 44%;
       bottom: max(8px, env(safe-area-inset-bottom));
     }
     .party-head { margin-bottom: 3px; }
     .hero-name { font-size: 0.62rem; }
-    .weapon-tag { font-size: 0.56rem; }
+    .style-pill { font-size: 0.52rem; padding: 1px 4px; }
     .mini-stat-top { font-size: 0.56rem; }
     .bar-track { height: 5px; margin-top: 2px; }
 
@@ -640,22 +717,25 @@
     #cmd-deck { gap: 4px; bottom: max(8px, env(safe-area-inset-bottom)); right: max(10px, env(safe-area-inset-right)); }
     .cmd-row { gap: 5px; }
 
-    #top-center { max-width: min(295px, 34vw); }
-    #target-frame { width: min(220px, 32vw); padding: 4px 8px; }
+    #top-center { max-width: min(270px, 32vw); }
+    #target-frame { width: min(210px, 31vw); padding: 4px 8px; }
     .target-head { font-size: 0.64rem; }
-    #event-toast { font-size: 0.62rem; padding: 3px 9px; max-width: min(295px, 34vw); }
+    #event-toast { font-size: 0.60rem; padding: 3px 9px; max-width: min(270px, 32vw); }
     #dialog-box { bottom: 60px; padding: 6px 10px; }
+
+    #creator-card { width: min(340px, 54vw); padding: 9px 11px; }
+    .cc-row { margin-bottom: 6px; }
+    #cc-name { padding: 5px 8px; font-size: 0.78rem; }
+    .pill-btn { padding: 4px 5px; font-size: 0.62rem; }
+    .swatch { width: 20px; height: 20px; }
+    #cc-begin { padding: 7px; font-size: 0.74rem; }
   }
 
-  /* Portrait phone layout */
   @media (orientation: portrait) and (max-width: 600px) {
-    #party-card {
-      left: 50%;
-      width: 62vw;
-      bottom: max(106px, calc(env(safe-area-inset-bottom) + 98px));
-    }
+    #creator-overlay { align-items: flex-end; justify-content: center; }
+    #creator-card { width: 96vw; max-height: 52dvh; }
+    #party-card { left: 50%; width: 64vw; bottom: max(106px, calc(env(safe-area-inset-bottom) + 98px)); }
     #zone-card { display: none; }
-    .tab-btn { padding: 4px 6px; font-size: 0.58rem; }
   }
 </style>
 </head>
@@ -669,8 +749,92 @@
   <div class="splash-bar"><div class="splash-bar-fill"></div></div>
 </div>
 
-<div id="hud">
-  <!-- Top Left: Compact Radar Minimap & Zone Pill -->
+<!-- =========================================================================
+     LIVE 3D CHARACTER CREATOR
+     ========================================================================= -->
+<div id="creator-overlay">
+  <div class="creator-badge">
+    <h2>MAKO REALM</h2>
+    <div>SOLDIER Character Creation</div>
+  </div>
+  <div id="creator-card" class="ff-panel">
+    <div class="cc-row">
+      <div class="cc-lbl"><span>Hero Name</span><span>Up to 16 chars</span></div>
+      <input id="cc-name" type="text" maxlength="16" placeholder="Enter your hero's name..." value="Strife" autocomplete="off">
+    </div>
+
+    <div class="cc-row">
+      <div class="cc-lbl"><span>Build</span></div>
+      <div class="pill-group" id="cc-build">
+        <button class="pill-btn active" data-val="0">Athletic</button>
+        <button class="pill-btn" data-val="1">Lean</button>
+        <button class="pill-btn" data-val="2">Heroic</button>
+      </div>
+    </div>
+
+    <div class="cc-row">
+      <div class="cc-lbl"><span>Hair Style</span></div>
+      <div class="pill-group" id="cc-hairstyle">
+        <button class="pill-btn active" data-val="0">Spiky</button>
+        <button class="pill-btn" data-val="1">Long</button>
+        <button class="pill-btn" data-val="2">Tactical</button>
+        <button class="pill-btn" data-val="3">Ponytail</button>
+      </div>
+    </div>
+
+    <div class="cc-row" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div>
+        <div class="cc-lbl"><span>Hair Color</span></div>
+        <div class="swatch-row" id="cc-haircolor">
+          <div class="swatch active" data-val="0" style="background:#f0cc57;" title="Gold"></div>
+          <div class="swatch" data-val="1" style="background:#d1dbe8;" title="Silver"></div>
+          <div class="swatch" data-val="2" style="background:#1e202b;" title="Raven"></div>
+          <div class="swatch" data-val="3" style="background:#704029;" title="Chestnut"></div>
+          <div class="swatch" data-val="4" style="background:#b82e33;" title="Crimson"></div>
+          <div class="swatch" data-val="5" style="background:#33d6d1;" title="Mako"></div>
+        </div>
+      </div>
+      <div>
+        <div class="cc-lbl"><span>Skin Tone</span></div>
+        <div class="swatch-row" id="cc-skin">
+          <div class="swatch" data-val="0" style="background:#f5d6c2;"></div>
+          <div class="swatch active" data-val="1" style="background:#e6bd9e;"></div>
+          <div class="swatch" data-val="2" style="background:#c79673;"></div>
+          <div class="swatch" data-val="3" style="background:#946647;"></div>
+          <div class="swatch" data-val="4" style="background:#61402e;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cc-row">
+      <div class="cc-lbl"><span>SOLDIER Outfit Theme</span></div>
+      <div class="swatch-row" id="cc-outfit">
+        <div class="swatch active" data-val="0" style="background:#212e4d;" title="SOLDIER Navy"></div>
+        <div class="swatch" data-val="1" style="background:#752430;" title="Crimson Guard"></div>
+        <div class="swatch" data-val="2" style="background:#1f5752;" title="Mako Emerald"></div>
+        <div class="swatch" data-val="3" style="background:#1c1e26;" title="Obsidian"></div>
+        <div class="swatch" data-val="4" style="background:#b8bdc7;" title="Aether Ivory"></div>
+      </div>
+    </div>
+
+    <div class="cc-row">
+      <div class="cc-lbl"><span>Starting Weapon &amp; Training Style</span></div>
+      <div class="pill-group" id="cc-weapon">
+        <button class="pill-btn active" data-val="0">Buster Sword<span class="pill-sub">Strength XP</span></button>
+        <button class="pill-btn" data-val="1">Katana<span class="pill-sub">Attack XP</span></button>
+        <button class="pill-btn" data-val="2">Blade &amp; Shield<span class="pill-sub">Defense XP</span></button>
+        <button class="pill-btn" data-val="3">Mako Staff<span class="pill-sub">Magic / All</span></button>
+      </div>
+    </div>
+
+    <button id="cc-begin">Begin Adventure</button>
+  </div>
+</div>
+
+<!-- =========================================================================
+     GAMEPLAY HUD
+     ========================================================================= -->
+<div id="hud" class="hidden">
   <div id="top-left">
     <div id="minimap-wrap" class="interactive" title="Radar Minimap">
       <canvas id="minimap" width="96" height="96"></canvas>
@@ -686,7 +850,6 @@
     </div>
   </div>
 
-  <!-- Top Center: Target Enemy Frame + Auto-Fading Event Toast -->
   <div id="top-center">
     <div id="target-frame" class="ff-panel">
       <div class="target-head">
@@ -707,9 +870,9 @@
     <div id="event-toast"></div>
   </div>
 
-  <!-- Top Right: Compact RuneScape Menu Strip + Collapsible Drawer -->
   <div id="top-right" class="interactive">
     <div class="tab-strip">
+      <button class="tab-btn" data-tab="style">Style</button>
       <button class="tab-btn" data-tab="skills">Skills</button>
       <button class="tab-btn" data-tab="bag">Bag</button>
       <button class="tab-btn" data-tab="craft">Craft</button>
@@ -719,24 +882,21 @@
     <div id="drawer" class="ff-panel"></div>
   </div>
 
-  <!-- NPC Dialog Banner -->
   <div id="dialog-box" class="ff-panel">
     <div id="dialog-npc"></div>
     <div id="dialog-text"></div>
   </div>
 
-  <!-- Bottom Left: Ghostly Virtual Thumbstick -->
   <div id="bottom-left">
     <div id="joystick-zone" class="interactive">
       <div id="joystick-knob"></div>
     </div>
   </div>
 
-  <!-- Bottom Center: Ultra-Slim FF7 Remake 2-Row Status Strip -->
   <div id="party-card" class="ff-panel interactive">
     <div class="party-head">
-      <span class="hero-name">SOLDIER 1ST</span>
-      <span class="weapon-tag" id="weapon-tag">Iron Buster Sword</span>
+      <span class="hero-name" id="hero-name">STRIFE</span>
+      <span class="style-pill" id="style-pill" title="Tap to switch RuneScape Attack / Strength / Defense / Controlled style">Aggressive &bull; STR</span>
     </div>
     <div class="stat-grid">
       <div class="mini-stat">
@@ -761,7 +921,6 @@
     </div>
   </div>
 
-  <!-- Bottom Right: Compact Circular Materia & Action Orb Deck -->
   <div id="cmd-deck" class="interactive">
     <div class="cmd-row">
       <button class="orb-btn" id="btn-limit" title="Limit Break: Cross-Slash (Q)">
@@ -799,12 +958,51 @@
 </div>
 
 <script>
-const SAVE_KEY = 'makorealm_save_v1';
+const SAVE_KEY = 'makorealm_save_v2';
 let engineReady = false;
 let activeTab = null;
 let latestState = null;
 let lastToastText = '';
 let toastTimer = null;
+
+// Character Creator state
+const cc = { name: 'Strife', build: 0, hairStyle: 0, hairColor: 0, skin: 1, outfit: 0, weapon: 0 };
+
+function sendCreatorPreview() {
+  if (!engineReady) return;
+  cc.name = (document.getElementById('cc-name').value || 'Strife').trim() || 'Strife';
+  Module.ccall('mr_preview_character', null,
+    ['string', 'number', 'number', 'number', 'number', 'number', 'number'],
+    [cc.name, cc.build, cc.hairStyle, cc.hairColor, cc.skin, cc.outfit, cc.weapon]);
+}
+
+function wireChoiceGroup(containerId, key) {
+  const el = document.getElementById(containerId);
+  el.querySelectorAll('[data-val]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      el.querySelectorAll('[data-val]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      cc[key] = parseInt(btn.dataset.val, 10);
+      sendCreatorPreview();
+    });
+  });
+}
+wireChoiceGroup('cc-build', 'build');
+wireChoiceGroup('cc-hairstyle', 'hairStyle');
+wireChoiceGroup('cc-haircolor', 'hairColor');
+wireChoiceGroup('cc-skin', 'skin');
+wireChoiceGroup('cc-outfit', 'outfit');
+wireChoiceGroup('cc-weapon', 'weapon');
+document.getElementById('cc-name').addEventListener('input', sendCreatorPreview);
+
+document.getElementById('cc-begin').addEventListener('click', () => {
+  if (!engineReady) return;
+  cc.name = (document.getElementById('cc-name').value || 'Strife').trim() || 'Strife';
+  Module.ccall('mr_create_character', null,
+    ['string', 'number', 'number', 'number', 'number', 'number', 'number'],
+    [cc.name, cc.build, cc.hairStyle, cc.hairColor, cc.skin, cc.outfit, cc.weapon]);
+  autoSave();
+});
 
 var Module = {
   canvas: document.getElementById('canvas'),
@@ -815,16 +1013,15 @@ var Module = {
     const w = Math.max(1, Math.floor(window.innerWidth * dpr));
     const h = Math.max(1, Math.floor(window.innerHeight * dpr));
     const ok = Module._mr_init(w, h);
-    if (!ok) {
-      console.error('[MakoRealm] WebGL2 initialization failed.');
-      return;
-    }
+    if (!ok) { console.error('[MakoRealm] WebGL2 init failed.'); return; }
     engineReady = true;
     const saved = localStorage.getItem(SAVE_KEY);
     if (saved) {
       Module.ccall('mr_load_save_string', 'number', ['string'], [saved]);
+    } else {
+      sendCreatorPreview();
     }
-    setTimeout(() => document.getElementById('splash').classList.add('hidden'), 300);
+    setTimeout(() => document.getElementById('splash').classList.add('hidden'), 280);
     requestAnimationFrame(syncHudLoop);
     setInterval(autoSave, 12000);
   }
@@ -841,9 +1038,9 @@ window.addEventListener('resize', resizeCanvas);
 window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 180));
 
 function autoSave() {
-  if (!engineReady) return;
+  if (!engineReady || (latestState && latestState.creator)) return;
   const s = Module.ccall('mr_get_save_string', 'string', [], []);
-  if (s && s.startsWith('MR1|')) localStorage.setItem(SAVE_KEY, s);
+  if (s && s.startsWith('MR2|')) localStorage.setItem(SAVE_KEY, s);
 }
 
 function showToast(msg) {
@@ -886,9 +1083,7 @@ canvasEl.addEventListener('pointermove', (e) => {
   if (activePtrs.size === 2) {
     const pts = [...activePtrs.values()];
     const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-    if (lastPinchDist > 0) {
-      Module._mr_camera_zoom((lastPinchDist - dist) * 0.045);
-    }
+    if (lastPinchDist > 0) Module._mr_camera_zoom((lastPinchDist - dist) * 0.045);
     lastPinchDist = dist;
     return;
   }
@@ -896,12 +1091,8 @@ canvasEl.addEventListener('pointermove', (e) => {
   const dy = e.clientY - ptrLastY;
   ptrLastX = e.clientX;
   ptrLastY = e.clientY;
-  if (Math.hypot(e.clientX - ptrStartX, e.clientY - ptrStartY) > 9) {
-    ptrMoved = true;
-  }
-  if (ptrMoved) {
-    Module._mr_camera_drag(dx, dy);
-  }
+  if (Math.hypot(e.clientX - ptrStartX, e.clientY - ptrStartY) > 9) ptrMoved = true;
+  if (ptrMoved) Module._mr_camera_drag(dx, dy);
 });
 
 const endCanvasPtr = (e) => {
@@ -936,21 +1127,15 @@ function updateJoystick(clientX, clientY) {
   const cx = rect.left + rect.width * 0.5;
   const cy = rect.top + rect.height * 0.5;
   const maxR = rect.width * 0.36;
-  let dx = clientX - cx;
-  let dy = clientY - cy;
+  let dx = clientX - cx, dy = clientY - cy;
   const len = Math.hypot(dx, dy);
-  if (len > maxR) {
-    dx = (dx / len) * maxR;
-    dy = (dy / len) * maxR;
-  }
+  if (len > maxR) { dx = (dx / len) * maxR; dy = (dy / len) * maxR; }
   joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   if (engineReady) Module._mr_set_joystick(dx / maxR, dy / maxR);
 }
-
 joyZone.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
-  joyActive = true;
-  joyPtrId = e.pointerId;
+  joyActive = true; joyPtrId = e.pointerId;
   joyZone.classList.add('active');
   joyZone.setPointerCapture(e.pointerId);
   updateJoystick(e.clientX, e.clientY);
@@ -960,8 +1145,7 @@ joyZone.addEventListener('pointermove', (e) => {
   updateJoystick(e.clientX, e.clientY);
 });
 const releaseJoy = () => {
-  joyActive = false;
-  joyPtrId = null;
+  joyActive = false; joyPtrId = null;
   joyZone.classList.remove('active');
   joyKnob.style.transform = 'translate(-50%, -50%)';
   if (engineReady) Module._mr_set_joystick(0, 0);
@@ -970,47 +1154,81 @@ joyZone.addEventListener('pointerup', releaseJoy);
 joyZone.addEventListener('pointercancel', releaseJoy);
 
 // ============================================================================
-// Command Deck & RuneScape Drawer Actions
+// Command Deck, Combat Styles & Drawers
 // ============================================================================
 document.querySelectorAll('[data-ability]').forEach(btn => {
   btn.addEventListener('click', () => {
-    if (!engineReady) return;
-    Module._mr_cast_ability(parseInt(btn.dataset.ability, 10));
+    if (engineReady) Module._mr_cast_ability(parseInt(btn.dataset.ability, 10));
   });
 });
-document.getElementById('btn-limit').addEventListener('click', () => {
-  if (engineReady) Module._mr_use_limit_break();
-});
-document.getElementById('btn-interact').addEventListener('click', () => {
-  if (engineReady) Module._mr_interact_nearest();
-});
+document.getElementById('btn-limit').addEventListener('click', () => { if (engineReady) Module._mr_use_limit_break(); });
+document.getElementById('btn-interact').addEventListener('click', () => { if (engineReady) Module._mr_interact_nearest(); });
 document.getElementById('btn-save').addEventListener('click', () => {
   autoSave();
-  showToast('Progress saved locally.');
+  showToast('Progress saved.');
   const b = document.getElementById('btn-save');
   b.textContent = 'Saved';
   setTimeout(() => b.textContent = 'Save', 1200);
 });
 
-document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const t = btn.dataset.tab;
-    activeTab = (activeTab === t) ? null : t;
-    document.querySelectorAll('.tab-btn[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === activeTab));
-    const drawer = document.getElementById('drawer');
-    drawer.classList.toggle('open', !!activeTab);
-    if (latestState) renderDrawer(latestState);
-  });
-});
+let lastDrawerHtml = '';
+function toggleTab(t) {
+  activeTab = (activeTab === t) ? null : t;
+  lastDrawerHtml = '';
+  document.querySelectorAll('.tab-btn[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === activeTab));
+  document.getElementById('drawer').classList.toggle('open', !!activeTab);
+  if (latestState) renderDrawer(latestState);
+}
 
+document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
+  btn.addEventListener('click', () => toggleTab(btn.dataset.tab));
+});
+document.getElementById('style-pill').addEventListener('click', () => toggleTab('style'));
+
+window.setStyle = (idx) => {
+  if (!engineReady) return;
+  Module._mr_set_combat_style(idx);
+  autoSave();
+};
 window.useInvSlot = (slot) => { if (engineReady) Module._mr_use_item(slot); };
 window.craftRec = (id) => { if (engineReady) Module._mr_craft_item(id); };
+window.openCreator = () => {
+  if (!engineReady) return;
+  activeTab = null;
+  lastDrawerHtml = '';
+  document.getElementById('drawer').classList.remove('open');
+  document.querySelectorAll('.tab-btn[data-tab]').forEach(b => b.classList.remove('active'));
+  Module._mr_open_creator();
+};
+
+const STYLES = [
+  { id: 0, name: 'Accurate',   xp: 'Trains Attack XP',    desc: '+12% Crit & Accuracy' },
+  { id: 1, name: 'Aggressive', xp: 'Trains Strength XP',  desc: '+15% Max Hit Power' },
+  { id: 2, name: 'Defensive',  xp: 'Trains Defense XP',   desc: '+25% Damage Mitigation' },
+  { id: 3, name: 'Controlled', xp: 'Trains ATK+STR+DEF',  desc: 'Splits XP across all 3' }
+];
 
 function renderDrawer(st) {
   const drawer = document.getElementById('drawer');
   if (!activeTab) return;
-  if (activeTab === 'skills') {
-    drawer.innerHTML = `<div class="drawer-title"><span>RuneScape Skills</span><span>Total ${st.player.totalLevel}</span></div>
+  let html = '';
+
+  if (activeTab === 'style') {
+    const wepSlots = st.inventory.filter(sl => sl.cat === 2 && sl.id > 0);
+    html = `<div class="drawer-title"><span>Combat Style</span><span>${st.player.weapon}</span></div>
+      <div class="style-grid">${STYLES.map(s => `
+        <button class="style-card ${st.player.combatStyle === s.id ? 'active' : ''}" onclick="setStyle(${s.id})">
+          <div class="style-name">${s.name}</div>
+          <div class="style-xp">${s.xp}</div>
+          <div class="style-desc">${s.desc}</div>
+        </button>`).join('')}</div>
+      <div class="drawer-title" style="margin-top:8px;"><span>Quick Weapon Swap</span><span>ATK ${st.player.atk} / DEF ${st.player.def}</span></div>
+      <div class="pill-group">${wepSlots.length ? wepSlots.map(w => `
+        <button class="pill-btn" onclick="useInvSlot(${w.slot})">${w.name}</button>`).join('')
+        : '<span style="font-size:0.64rem;color:var(--muted);">Forge more weapons at Cid\'s Anvil!</span>'}</div>
+      <button class="craft-btn" style="width:100%;margin-top:8px;" onclick="openCreator()">Customize Hero Appearance / Name</button>`;
+  } else if (activeTab === 'skills') {
+    html = `<div class="drawer-title"><span>RuneScape Skills</span><span>Total ${st.player.totalLevel}</span></div>
       <div class="skill-grid">${st.skills.map(s => `
         <div class="skill-cell">
           <div class="skill-top"><span>${s.name}</span><span class="skill-lvl">Lv ${s.level}</span></div>
@@ -1019,7 +1237,7 @@ function renderDrawer(st) {
           </div>
         </div>`).join('')}</div>`;
   } else if (activeTab === 'bag') {
-    drawer.innerHTML = `<div class="drawer-title"><span>Inventory (Tap to Use)</span><span>${st.player.gil} Gil</span></div>
+    html = `<div class="drawer-title"><span>Inventory (Tap to Use/Equip)</span><span>${st.player.gil} Gil</span></div>
       <div style="font-size:0.64rem;color:var(--muted);margin-bottom:5px;">
         Wep: <b style="color:#fff">${st.player.weapon}</b> &bull; Arm: <b style="color:#fff">${st.player.armor}</b>
       </div>
@@ -1029,7 +1247,7 @@ function renderDrawer(st) {
           <span class="inv-count">x${sl.count}</span>
         </div>` : `<div class="inv-slot empty">&mdash;</div>`).join('')}</div>`;
   } else if (activeTab === 'craft') {
-    drawer.innerHTML = `<div class="drawer-title"><span>Mako Forge &amp; Cooking</span><span>${st.player.nearAnvil ? 'At Anvil' : st.player.nearCampfire ? 'At Fire' : 'Portable'}</span></div>
+    html = `<div class="drawer-title"><span>Mako Forge &amp; Cooking</span><span>${st.player.nearAnvil ? 'At Anvil' : st.player.nearCampfire ? 'At Fire' : 'Portable'}</span></div>
       ${st.recipes.map(r => `
         <div class="recipe-row">
           <div>
@@ -1039,12 +1257,17 @@ function renderDrawer(st) {
           <button class="craft-btn" ${r.canCraft ? '' : 'disabled'} onclick="craftRec(${r.id})">Craft</button>
         </div>`).join('')}`;
   } else if (activeTab === 'quests') {
-    drawer.innerHTML = `<div class="drawer-title"><span>Active Quests</span><span>Mako Realm</span></div>
+    html = `<div class="drawer-title"><span>Active Quests</span><span>Mako Realm</span></div>
       ${st.quests.map(q => `
         <div class="quest-row">
           <div class="recipe-name">${q.done ? '✅' : '◆'} ${q.title}</div>
           <div class="recipe-req">${q.obj} &mdash; <span class="${q.done ? 'quest-done' : ''}">${q.done ? 'COMPLETE' : q.progress + '/' + q.target}</span></div>
         </div>`).join('')}`;
+  }
+
+  if (html !== lastDrawerHtml) {
+    lastDrawerHtml = html;
+    drawer.innerHTML = html;
   }
 }
 
@@ -1061,21 +1284,17 @@ function drawMinimap(st) {
   const scale = 1.05;
   const px = st.player.x, pz = st.player.z;
 
-  const citX = cx + (0 - px) * scale;
-  const citY = cy + (0 - pz) * scale;
   ctx.fillStyle = 'rgba(34,245,208,0.45)';
-  ctx.beginPath(); ctx.arc(citX, citY, 4.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx - px * scale, cy - pz * scale, 4.2, 0, Math.PI * 2); ctx.fill();
 
   for (const n of st.minimap.nodes) {
-    const mx = cx + (n.x - px) * scale;
-    const my = cy + (n.z - pz) * scale;
+    const mx = cx + (n.x - px) * scale, my = cy + (n.z - pz) * scale;
     if (Math.hypot(mx - cx, my - cy) > 44) continue;
     ctx.fillStyle = (n.t === 4) ? '#22f5d0' : (n.t === 5 || n.t === 6) ? '#4ea8ff' : '#74c69d';
     ctx.fillRect(mx - 1.5, my - 1.5, 3, 3);
   }
   for (const e of st.minimap.enemies) {
-    const mx = cx + (e.x - px) * scale;
-    const my = cy + (e.z - pz) * scale;
+    const mx = cx + (e.x - px) * scale, my = cy + (e.z - pz) * scale;
     if (Math.hypot(mx - cx, my - cy) > 44) continue;
     ctx.fillStyle = e.boss ? '#ffd43b' : '#ff4757';
     ctx.beginPath(); ctx.arc(mx, my, e.boss ? 3.8 : 2.3, 0, Math.PI * 2); ctx.fill();
@@ -1101,6 +1320,18 @@ function syncHudLoop(ts) {
   if (!st.player) return;
   latestState = st;
 
+  // Toggle Character Creator vs Gameplay HUD
+  const creatorEl = document.getElementById('creator-overlay');
+  const hudEl = document.getElementById('hud');
+  if (st.creator) {
+    creatorEl.classList.add('visible');
+    hudEl.classList.add('hidden');
+    return;
+  } else {
+    creatorEl.classList.remove('visible');
+    hudEl.classList.remove('hidden');
+  }
+
   document.getElementById('biome-name').textContent = st.biome;
   document.getElementById('cb-lvl').textContent = st.player.combatLevel;
   document.getElementById('ttl-lvl').textContent = st.player.totalLevel;
@@ -1108,7 +1339,9 @@ function syncHudLoop(ts) {
   drawMinimap(st);
 
   const p = st.player;
-  document.getElementById('weapon-tag').textContent = p.weapon;
+  document.getElementById('hero-name').textContent = p.name || 'STRIFE';
+  const shortXp = ['ATK', 'STR', 'DEF', 'ALL'][p.combatStyle] || 'STR';
+  document.getElementById('style-pill').textContent = `${p.combatStyleName} · ${shortXp}`;
   document.getElementById('hp-bar').style.width = `${Math.round((p.hp / Math.max(1, p.maxHp)) * 100)}%`;
   document.getElementById('hp-val').textContent = `${p.hp}/${p.maxHp}`;
   document.getElementById('mp-bar').style.width = `${Math.round((p.mp / Math.max(1, p.maxMp)) * 100)}%`;
@@ -1127,9 +1360,7 @@ function syncHudLoop(ts) {
   document.getElementById('limit-lbl').textContent = limPct >= 100 ? 'LIMIT!' : `${limPct}%`;
   document.getElementById('btn-limit').classList.toggle('limit-ready', limPct >= 100);
 
-  document.querySelectorAll('[data-ability]').forEach(btn => {
-    btn.classList.toggle('dim', p.atb < 100);
-  });
+  document.querySelectorAll('[data-ability]').forEach(btn => btn.classList.toggle('dim', p.atb < 100));
 
   const tf = document.getElementById('target-frame');
   if (st.target) {
@@ -1154,10 +1385,7 @@ function syncHudLoop(ts) {
     dlg.classList.remove('visible');
   }
 
-  // Show only the latest event as an auto-fading sleek toast!
-  if (st.logs && st.logs.length) {
-    showToast(st.logs[st.logs.length - 1]);
-  }
+  if (st.logs && st.logs.length) showToast(st.logs[st.logs.length - 1]);
 
   const fl = document.getElementById('floating-layer');
   fl.innerHTML = (st.floating || []).map(f =>
@@ -1172,11 +1400,14 @@ function syncHudLoop(ts) {
 }
 
 // ============================================================================
-// Desktop Keyboard Support + WebAudio Procedural SFX Synthesizer
+// Desktop Keyboard Support + WebAudio Procedural SFX
 // ============================================================================
 const keysHeld = new Set();
+function isTyping() {
+  return document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA');
+}
 function pushKeyJoy() {
-  if (!engineReady || joyActive) return;
+  if (!engineReady || joyActive || isTyping()) return;
   let jx = 0, jy = 0;
   if (keysHeld.has('KeyA') || keysHeld.has('ArrowLeft'))  jx -= 1;
   if (keysHeld.has('KeyD') || keysHeld.has('ArrowRight')) jx += 1;
@@ -1185,7 +1416,7 @@ function pushKeyJoy() {
   Module._mr_set_joystick(jx, jy);
 }
 window.addEventListener('keydown', (e) => {
-  if (!engineReady) return;
+  if (!engineReady || isTyping()) return;
   keysHeld.add(e.code);
   pushKeyJoy();
   if (e.repeat) return;

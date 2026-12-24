@@ -18,12 +18,12 @@ void TextureLibrary::destroy() {
 
 void TextureLibrary::init() {
     textures_[static_cast<size_t>(MaterialTex::White)]         = generateWhite();
-    textures_[static_cast<size_t>(MaterialTex::CobbleStone)]   = generateCobble(128);
-    textures_[static_cast<size_t>(MaterialTex::ReactorSteel)]  = generateReactorSteel(128);
-    textures_[static_cast<size_t>(MaterialTex::TimberPlaster)] = generateTimberPlaster(128);
-    textures_[static_cast<size_t>(MaterialTex::MakoCrystal)]   = generateMakoCrystal(128);
-    textures_[static_cast<size_t>(MaterialTex::OrganicBark)]   = generateOrganicBark(128);
-    textures_[static_cast<size_t>(MaterialTex::TerrainDetail)] = generateTerrainDetail(128);
+    textures_[static_cast<size_t>(MaterialTex::CobbleStone)]   = generateCobble(256);
+    textures_[static_cast<size_t>(MaterialTex::ReactorSteel)]  = generateReactorSteel(256);
+    textures_[static_cast<size_t>(MaterialTex::TimberPlaster)] = generateTimberPlaster(256);
+    textures_[static_cast<size_t>(MaterialTex::MakoCrystal)]   = generateMakoCrystal(256);
+    textures_[static_cast<size_t>(MaterialTex::OrganicBark)]   = generateOrganicBark(256);
+    textures_[static_cast<size_t>(MaterialTex::TerrainDetail)] = generateTerrainDetail(256);
 }
 
 GLuint TextureLibrary::uploadRGBA(int w, int h, const std::vector<uint8_t>& pixels, bool repeat) {

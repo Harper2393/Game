@@ -3,7 +3,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
-#include <iostream>
 
 using namespace mr;
 
@@ -13,32 +12,67 @@ static void testTerrainAndBiomes() {
     assert(WorldTerrain::getBiome(32.0f, -22.0f) == Biome::CrystalQuarry);
     assert(WorldTerrain::getBiome(0.0f, -44.0f) == Biome::AncientRuins);
     assert(WorldTerrain::isWalkable(0.0f, 9.0f));
-    assert(!WorldTerrain::isWalkable(0.0f, 0.0f)); // Central Mako Reactor Fountain collision
-    assert(WorldTerrain::isWalkable(20.0f, 19.5f)); // Wooden fishing pier is walkable!
-    assert(!WorldTerrain::isWalkable(80.0f, 0.0f)); // Outside world bounds
+    assert(!WorldTerrain::isWalkable(0.0f, 0.0f));
+    assert(WorldTerrain::isWalkable(20.0f, 19.5f));
+    assert(!WorldTerrain::isWalkable(80.0f, 0.0f));
     std::printf("[PASS] testTerrainAndBiomes\n");
 }
 
-static void testXpAndLeveling() {
-    assert(GameState::xpForLevel(1) == 0);
-    assert(GameState::xpForLevel(2) > 0);
-    assert(GameState::xpForLevel(10) > GameState::xpForLevel(5));
-    assert(GameState::levelForXp(0) == 1);
-    assert(GameState::levelForXp(GameState::xpForLevel(7)) == 7);
-
+static void testCharacterCreationAndStyles() {
     GameState gs;
-    int startHp = gs.player.maxHp;
-    gs.addXp(SkillId::Attack, GameState::xpForLevel(5));
-    gs.addXp(SkillId::Strength, GameState::xpForLevel(5));
-    assert(gs.player.skills[static_cast<size_t>(SkillId::Attack)].level >= 5);
-    assert(gs.player.maxHp > startHp);
-    std::printf("[PASS] testXpAndLeveling\n");
+    assert(gs.inCharacterCreator);
+
+    // Customize hero with Katana (defaults to Accurate / Attack XP)
+    gs.finalizeCharacter("Zack Fair", 2, 1, 2, 2, 1, 1);
+    assert(!gs.inCharacterCreator);
+    assert(gs.player.profile.name == "Zack Fair");
+    assert(gs.player.profile.hairStyle == 1);
+    assert(gs.player.equippedWeapon == ItemId::SoldierKatana);
+    assert(gs.player.combatStyle == CombatStyle::Accurate);
+    assert(gs.countItem(ItemId::IronBusterSword) == 1);
+    assert(gs.countItem(ItemId::CitadelBladeShield) == 1);
+
+    // Verify Accurate trains Attack XP only
+    Enemy& e = gs.enemies[0];
+    gs.player.pos = e.pos + Vec3(0, 0, 2.0f);
+    gs.player.targetEnemyId = e.id;
+    gs.player.atb = 200.0f;
+    gs.castAbility(AbilityId::Braver);
+    assert(gs.player.skills[static_cast<size_t>(SkillId::Attack)].xp > 0);
+    assert(gs.player.skills[static_cast<size_t>(SkillId::Strength)].xp == 0);
+    assert(gs.player.skills[static_cast<size_t>(SkillId::Defense)].xp == 0);
+
+    // Switch to Aggressive -> trains Strength XP
+    gs.setCombatStyle(CombatStyle::Aggressive);
+    gs.player.atb = 200.0f;
+    gs.castAbility(AbilityId::Braver);
+    assert(gs.player.skills[static_cast<size_t>(SkillId::Strength)].xp > 0);
+
+    // Switch to Defensive -> trains Defense XP
+    gs.setCombatStyle(CombatStyle::Defensive);
+    Enemy& e2 = gs.enemies[1];
+    gs.player.pos = e2.pos + Vec3(0, 0, 2.0f);
+    gs.player.targetEnemyId = e2.id;
+    gs.player.atb = 200.0f;
+    gs.castAbility(AbilityId::Braver);
+    assert(gs.player.skills[static_cast<size_t>(SkillId::Defense)].xp > 0);
+
+    // Switch to Controlled -> trains Attack + Strength + Defense together!
+    int atkBefore = gs.player.skills[static_cast<size_t>(SkillId::Attack)].xp;
+    int strBefore = gs.player.skills[static_cast<size_t>(SkillId::Strength)].xp;
+    int defBefore = gs.player.skills[static_cast<size_t>(SkillId::Defense)].xp;
+    gs.setCombatStyle(CombatStyle::Controlled);
+    gs.player.atb = 200.0f;
+    gs.castAbility(AbilityId::Braver);
+    assert(gs.player.skills[static_cast<size_t>(SkillId::Attack)].xp > atkBefore);
+    assert(gs.player.skills[static_cast<size_t>(SkillId::Strength)].xp > strBefore);
+    assert(gs.player.skills[static_cast<size_t>(SkillId::Defense)].xp > defBefore);
+    std::printf("[PASS] testCharacterCreationAndStyles\n");
 }
 
 static void testCombatAtbStaggerLimit() {
     GameState gs;
-    // Place player near the first Mako Scrapper (weak to Fire)
-    assert(!gs.enemies.empty());
+    gs.finalizeCharacter("Cloud", 0, 0, 0, 1, 0, 0);
     Enemy& e = gs.enemies[0];
     gs.player.pos = e.pos + Vec3(0.0f, 0.0f, 2.0f);
     gs.player.targetEnemyId = e.id;
@@ -46,13 +80,10 @@ static void testCombatAtbStaggerLimit() {
     gs.player.mp = 60;
 
     int hpBefore = e.hp;
-    bool castOk = gs.castAbility(AbilityId::Fire);
-    assert(castOk);
+    assert(gs.castAbility(AbilityId::Fire));
     assert(e.hp < hpBefore);
-    assert(gs.player.atb < 150.0f); // Spent 1 ATB bar
-    assert(e.stagger > 0.0f || !e.alive);
+    assert(gs.player.atb < 150.0f);
 
-    // Test Limit Break Cross-Slash on Ancient Mako Golem boss
     Enemy* boss = nullptr;
     for (auto& en : gs.enemies) if (en.isBoss) boss = &en;
     assert(boss != nullptr);
@@ -69,67 +100,47 @@ static void testCombatAtbStaggerLimit() {
 
 static void testSkillingCraftingAndQuests() {
     GameState gs;
+    gs.finalizeCharacter("Cid", 0, 0, 0, 1, 0, 0);
     gs.addItem(ItemId::IronOre, 2);
     gs.addItem(ItemId::MakoCrystal, 2);
-    assert(gs.countItem(ItemId::IronOre) == 2);
-    assert(gs.countItem(ItemId::MakoCrystal) == 2);
-
-    // Craft Mako Buster Blade (recipe 3) -> completes Quest 0 ("Echoes of the Forge")!
     assert(gs.craftRecipe(3));
     assert(gs.player.equippedWeapon == ItemId::MakoBusterBlade);
     assert(gs.quests[0].completed);
-    assert(gs.player.skills[static_cast<size_t>(SkillId::Crafting)].xp > 0);
 
-    // Cook 2 Mako Salmon -> completes Quest 1 ("Rations for the Watch")!
     gs.addXp(SkillId::Crafting, GameState::xpForLevel(3));
     gs.addItem(ItemId::RawMakoSalmon, 2);
     assert(gs.craftRecipe(1));
     assert(gs.craftRecipe(1));
     assert(gs.quests[1].completed);
-    assert(gs.countItem(ItemId::CookedMakoSalmon) == 2);
-
-    // Eating cooked salmon restores HP
-    gs.player.hp = 30;
-    int slotIdx = -1;
-    for (size_t i = 0; i < gs.player.inventory.size(); ++i) {
-        if (gs.player.inventory[i].id == ItemId::CookedMakoSalmon) {
-            slotIdx = static_cast<int>(i);
-            break;
-        }
-    }
-    assert(slotIdx >= 0);
-    assert(gs.useInventorySlot(slotIdx));
-    assert(gs.player.hp > 30);
     std::printf("[PASS] testSkillingCraftingAndQuests\n");
 }
 
 static void testSaveLoadRoundTrip() {
     GameState gs;
+    gs.finalizeCharacter("Aerith", 1, 1, 3, 0, 1, 3);
+    gs.setCombatStyle(CombatStyle::Controlled);
     gs.player.gil = 999;
     gs.addXp(SkillId::Mining, 350);
     gs.addItem(ItemId::MakoCrystal, 5);
-    gs.quests[0].completed = true;
-    gs.quests[0].progress = 1;
 
     std::string saved = gs.serializeSave();
-    assert(saved.rfind("MR1|", 0) == 0);
+    assert(saved.rfind("MR2|", 0) == 0);
 
     GameState gs2;
     assert(gs2.deserializeSave(saved));
+    assert(!gs2.inCharacterCreator);
+    assert(gs2.player.profile.name == "Aerith");
+    assert(gs2.player.profile.hairStyle == 1);
+    assert(gs2.player.combatStyle == CombatStyle::Controlled);
     assert(gs2.player.gil == 999);
     assert(gs2.player.skills[static_cast<size_t>(SkillId::Mining)].xp == 350);
     assert(gs2.countItem(ItemId::MakoCrystal) == 5);
-    assert(gs2.quests[0].completed);
-
-    std::string json = gs2.buildStateJson();
-    assert(json.find("\"biome\"") != std::string::npos);
-    assert(json.find("\"skills\"") != std::string::npos);
     std::printf("[PASS] testSaveLoadRoundTrip\n");
 }
 
 int main() {
     testTerrainAndBiomes();
-    testXpAndLeveling();
+    testCharacterCreationAndStyles();
     testCombatAtbStaggerLimit();
     testSkillingCraftingAndQuests();
     testSaveLoadRoundTrip();

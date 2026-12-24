@@ -7,35 +7,107 @@
 namespace mr {
 
 static const ItemDef ITEM_DEFS[] = {
-    {ItemId::None,            "Empty",             "",                                                  ItemCategory::Resource,   0,   0, 1, {0.4f, 0.4f, 0.4f}},
-    {ItemId::OakLogs,         "Oak Logs",          "Sturdy timber chopped from Mako Woods.",            ItemCategory::Resource,   8,   0, 1, {0.55f, 0.36f, 0.20f}},
-    {ItemId::AetherLogs,      "Aether-Willow Logs","Luminous wood infused with Lifestream sap.",        ItemCategory::Resource,  22,   0, 1, {0.25f, 0.85f, 0.72f}},
-    {ItemId::IronOre,         "Iron Ore",          "Raw ore mined from the quarry cliffs.",             ItemCategory::Resource,  12,   0, 1, {0.58f, 0.54f, 0.52f}},
-    {ItemId::MithrilOre,      "Mithril Ore",       "Silvery-blue alloy ore favored by SOLDIER smiths.", ItemCategory::Resource,  32,   0, 1, {0.35f, 0.58f, 0.88f}},
-    {ItemId::MakoCrystal,     "Mako Crystal",      "Crystallized Lifestream energy shard.",             ItemCategory::Resource,  55,   0, 1, {0.15f, 0.96f, 0.78f}},
-    {ItemId::RawTrout,        "Raw Shimmer Trout", "Fresh river trout. Cook at a campfire.",            ItemCategory::Resource,  10,   0, 1, {0.52f, 0.72f, 0.84f}},
-    {ItemId::CookedTrout,     "Grilled Trout",     "Restores 45 HP when eaten.",                        ItemCategory::Food,      18,  45, 1, {0.86f, 0.56f, 0.30f}},
-    {ItemId::RawMakoSalmon,   "Raw Mako Salmon",   "Radiant river salmon. Cook at a campfire.",         ItemCategory::Resource,  24,   0, 1, {0.28f, 0.88f, 0.80f}},
-    {ItemId::CookedMakoSalmon,"Seared Mako Salmon","Restores 85 HP and +25 MP when eaten.",             ItemCategory::Food,      42,  85, 1, {0.95f, 0.68f, 0.32f}},
-    {ItemId::IronBusterSword, "Iron Buster Sword", "Heavy SOLDIER greatsword (+14 Attack).",            ItemCategory::Weapon,   120,  14, 1, {0.62f, 0.68f, 0.74f}},
-    {ItemId::MakoBusterBlade, "Mako Buster Blade", "Mako-infused greatsword (+28 Attack, +ATB gain).",  ItemCategory::Weapon,   420,  28, 3, {0.18f, 0.95f, 0.82f}},
-    {ItemId::SoldierCuirass,  "SOLDIER Harness",   "Reinforced alloy pauldron armor (+8 Defense).",     ItemCategory::Armor,    110,   8, 1, {0.22f, 0.28f, 0.42f}},
-    {ItemId::MakoAegisArmor,  "Mako Aegis Plate",  "Mithril-Mako reactive armor (+20 Defense).",        ItemCategory::Armor,    380,  20, 3, {0.15f, 0.72f, 0.88f}},
-    {ItemId::FireMateria,     "Fire Materia",      "Unlocks Ignis Fireball (high burn damage).",        ItemCategory::Materia,  200,  22, 1, {0.98f, 0.30f, 0.16f}},
-    {ItemId::BlizzardMateria, "Blizzard Materia",  "Unlocks Cryo Spike (chills & slows target).",       ItemCategory::Materia,  200,  20, 1, {0.32f, 0.82f, 1.00f}},
-    {ItemId::ThunderMateria,  "Thunder Materia",   "Unlocks Volt Strike (massive stagger buildup).",    ItemCategory::Materia,  200,  24, 1, {0.98f, 0.88f, 0.25f}},
-    {ItemId::CureMateria,     "Cure Materia",      "Unlocks Lifestream Cure (restores HP).",            ItemCategory::Materia,  200,  55, 1, {0.22f, 0.96f, 0.45f}},
-    {ItemId::MeteorMateria,   "Meteor Materia",    "Mythic Black Materia (+15 Magic Power passive).",   ItemCategory::Materia, 1200,  40, 1, {0.72f, 0.24f, 0.98f}},
-    {ItemId::MakoPotion,      "Mako Elixir",       "Restores 70 HP and 40 MP instantly.",               ItemCategory::Consumable,65,  70, 1, {0.18f, 0.94f, 0.74f}}
+    {ItemId::None,              "Empty",              "",                                                              ItemCategory::Resource,   0,   0,  0,  0, WeaponClass::BusterSword, 1, {0.4f, 0.4f, 0.4f}},
+    {ItemId::OakLogs,           "Oak Logs",           "Sturdy timber chopped from Mako Woods.",                        ItemCategory::Resource,   8,   0,  0,  0, WeaponClass::BusterSword, 1, {0.55f, 0.36f, 0.20f}},
+    {ItemId::AetherLogs,        "Aether-Willow Logs", "Luminous wood infused with Lifestream sap.",                    ItemCategory::Resource,  22,   0,  0,  0, WeaponClass::BusterSword, 1, {0.25f, 0.85f, 0.72f}},
+    {ItemId::IronOre,           "Iron Ore",           "Raw ore mined from the quarry cliffs.",                         ItemCategory::Resource,  12,   0,  0,  0, WeaponClass::BusterSword, 1, {0.58f, 0.54f, 0.52f}},
+    {ItemId::MithrilOre,        "Mithril Ore",        "Silvery-blue alloy ore favored by SOLDIER smiths.",             ItemCategory::Resource,  32,   0,  0,  0, WeaponClass::BusterSword, 1, {0.35f, 0.58f, 0.88f}},
+    {ItemId::MakoCrystal,       "Mako Crystal",       "Crystallized Lifestream energy shard.",                         ItemCategory::Resource,  55,   0,  0,  0, WeaponClass::BusterSword, 1, {0.15f, 0.96f, 0.78f}},
+    {ItemId::RawTrout,          "Raw Shimmer Trout",  "Fresh river trout. Cook at a campfire.",                        ItemCategory::Resource,  10,   0,  0,  0, WeaponClass::BusterSword, 1, {0.52f, 0.72f, 0.84f}},
+    {ItemId::CookedTrout,       "Grilled Trout",      "Restores 45 HP when eaten.",                                    ItemCategory::Food,      18,  45,  0,  0, WeaponClass::BusterSword, 1, {0.86f, 0.56f, 0.30f}},
+    {ItemId::RawMakoSalmon,     "Raw Mako Salmon",    "Radiant river salmon. Cook at a campfire.",                     ItemCategory::Resource,  24,   0,  0,  0, WeaponClass::BusterSword, 1, {0.28f, 0.88f, 0.80f}},
+    {ItemId::CookedMakoSalmon,  "Seared Mako Salmon", "Restores 85 HP and +25 MP when eaten.",                         ItemCategory::Food,      42,  85,  0,  0, WeaponClass::BusterSword, 1, {0.95f, 0.68f, 0.32f}},
+    {ItemId::IronBusterSword,   "Iron Buster Sword",  "Heavy SOLDIER greatsword (+15 Power, STR focus).",              ItemCategory::Weapon,   120,  15,  0,  0, WeaponClass::BusterSword, 1, {0.62f, 0.68f, 0.74f}},
+    {ItemId::MakoBusterBlade,   "Mako Buster Blade",  "Mako-infused greatsword (+29 Power, +25% ATB gain).",           ItemCategory::Weapon,   420,  29,  2,  4, WeaponClass::BusterSword, 3, {0.18f, 0.95f, 0.82f}},
+    {ItemId::SoldierKatana,     "SOLDIER Katana",     "Swift curved blade (+13 Power, high crit & ATK focus).",        ItemCategory::Weapon,   135,  13,  0,  2, WeaponClass::Katana,      1, {0.82f, 0.86f, 0.95f}},
+    {ItemId::MakoKatana,        "Masamune Aether",    "Razor Mako katana (+26 Power, 30% crit, ATK focus).",           ItemCategory::Weapon,   440,  26,  0,  6, WeaponClass::Katana,      3, {0.35f, 0.94f, 1.00f}},
+    {ItemId::CitadelBladeShield,"Blade & Mako Shield","Balanced knight blade + energy shield (+11 Power, +10 DEF).",   ItemCategory::Weapon,   130,  11, 10,  0, WeaponClass::SwordShield, 1, {0.30f, 0.68f, 0.92f}},
+    {ItemId::MakoAegisShield,   "Aegis Blade & Shield","Masterwork sword + reactor shield (+21 Power, +22 DEF).",      ItemCategory::Weapon,   430,  21, 22,  4, WeaponClass::SwordShield, 3, {0.16f, 0.90f, 0.86f}},
+    {ItemId::LifestreamStaff,   "Lifestream Staff",   "Arcane Mako staff (+10 Power, +18 Magic, ranged bolts).",       ItemCategory::Weapon,   140,  10,  2, 18, WeaponClass::MakoStaff,   1, {0.22f, 0.98f, 0.78f}},
+    {ItemId::SoldierCuirass,    "SOLDIER Harness",    "Reinforced alloy pauldron armor (+8 Defense).",                 ItemCategory::Armor,    110,   8,  0,  0, WeaponClass::BusterSword, 1, {0.22f, 0.28f, 0.42f}},
+    {ItemId::MakoAegisArmor,    "Mako Aegis Plate",   "Mithril-Mako reactive armor (+20 Defense).",                    ItemCategory::Armor,    380,  20,  0,  0, WeaponClass::BusterSword, 3, {0.15f, 0.72f, 0.88f}},
+    {ItemId::FireMateria,       "Fire Materia",       "Unlocks Ignis Fireball (high burn damage).",                    ItemCategory::Materia,  200,  22,  0,  0, WeaponClass::BusterSword, 1, {0.98f, 0.30f, 0.16f}},
+    {ItemId::BlizzardMateria,   "Blizzard Materia",   "Unlocks Cryo Spike (chills & slows target).",                   ItemCategory::Materia,  200,  20,  0,  0, WeaponClass::BusterSword, 1, {0.32f, 0.82f, 1.00f}},
+    {ItemId::ThunderMateria,    "Thunder Materia",    "Unlocks Volt Strike (massive stagger buildup).",                ItemCategory::Materia,  200,  24,  0,  0, WeaponClass::BusterSword, 1, {0.98f, 0.88f, 0.25f}},
+    {ItemId::CureMateria,       "Cure Materia",       "Unlocks Lifestream Cure (restores HP).",                        ItemCategory::Materia,  200,  55,  0,  0, WeaponClass::BusterSword, 1, {0.22f, 0.96f, 0.45f}},
+    {ItemId::MeteorMateria,     "Meteor Materia",     "Mythic Black Materia (+15 Magic Power passive).",               ItemCategory::Materia, 1200,  40,  0,  0, WeaponClass::BusterSword, 1, {0.72f, 0.24f, 0.98f}},
+    {ItemId::MakoPotion,        "Mako Elixir",        "Restores 70 HP and 40 MP instantly.",                           ItemCategory::Consumable,65,  70,  0,  0, WeaponClass::BusterSword, 1, {0.18f, 0.94f, 0.74f}}
 };
 
 static const std::vector<CraftRecipe> RECIPES = {
-    {0, "Grilled Trout",      ItemId::CookedTrout,      1, ItemId::RawTrout,      1, ItemId::None,        0, 1,  35, true},
-    {1, "Seared Mako Salmon", ItemId::CookedMakoSalmon, 1, ItemId::RawMakoSalmon, 1, ItemId::None,        0, 2,  65, true},
-    {2, "Mako Elixir",        ItemId::MakoPotion,       1, ItemId::MakoCrystal,   1, ItemId::AetherLogs,  1, 1,  55, true},
-    {3, "Mako Buster Blade",  ItemId::MakoBusterBlade,  1, ItemId::IronOre,       2, ItemId::MakoCrystal, 2, 1, 140, false},
-    {4, "Mako Aegis Plate",   ItemId::MakoAegisArmor,   1, ItemId::MithrilOre,    2, ItemId::MakoCrystal, 2, 2, 160, false}
+    {0, "Grilled Trout",        ItemId::CookedTrout,      1, ItemId::RawTrout,      1, ItemId::None,        0, 1,  35, true},
+    {1, "Seared Mako Salmon",   ItemId::CookedMakoSalmon, 1, ItemId::RawMakoSalmon, 1, ItemId::None,        0, 2,  65, true},
+    {2, "Mako Elixir",          ItemId::MakoPotion,       1, ItemId::MakoCrystal,   1, ItemId::AetherLogs,  1, 1,  55, true},
+    {3, "Mako Buster Blade",    ItemId::MakoBusterBlade,  1, ItemId::IronOre,       2, ItemId::MakoCrystal, 2, 1, 140, false},
+    {4, "Masamune Aether",      ItemId::MakoKatana,       1, ItemId::MithrilOre,    1, ItemId::MakoCrystal, 2, 1, 145, false},
+    {5, "Aegis Blade & Shield", ItemId::MakoAegisShield,  1, ItemId::IronOre,       2, ItemId::MithrilOre,  1, 1, 145, false},
+    {6, "Mako Aegis Plate",     ItemId::MakoAegisArmor,   1, ItemId::MithrilOre,    2, ItemId::MakoCrystal, 2, 2, 160, false}
 };
+
+const char* GameState::getCombatStyleName(CombatStyle style) {
+    switch (style) {
+        case CombatStyle::Accurate:   return "Accurate";
+        case CombatStyle::Aggressive: return "Aggressive";
+        case CombatStyle::Defensive:  return "Defensive";
+        case CombatStyle::Controlled: return "Controlled";
+    }
+    return "Controlled";
+}
+
+const char* GameState::getCombatStyleXpLabel(CombatStyle style) {
+    switch (style) {
+        case CombatStyle::Accurate:   return "Attack XP";
+        case CombatStyle::Aggressive: return "Strength XP";
+        case CombatStyle::Defensive:  return "Defense XP";
+        case CombatStyle::Controlled: return "ATK+STR+DEF";
+    }
+    return "Balanced";
+}
+
+Vec3 GameState::getHairColor(int idx) {
+    static const Vec3 palette[6] = {
+        {0.94f, 0.80f, 0.34f}, // 0: SOLDIER Blonde Gold
+        {0.82f, 0.86f, 0.92f}, // 1: Silver Sephiroth
+        {0.12f, 0.13f, 0.17f}, // 2: Raven Black
+        {0.44f, 0.25f, 0.16f}, // 3: Chestnut Brown
+        {0.72f, 0.18f, 0.20f}, // 4: Crimson Red
+        {0.20f, 0.84f, 0.82f}  // 5: Mako Cyan
+    };
+    return palette[clampf(float(idx), 0.0f, 5.0f) == idx ? idx : 0];
+}
+
+Vec3 GameState::getSkinColor(int idx) {
+    static const Vec3 palette[5] = {
+        {0.96f, 0.84f, 0.76f}, // 0: Fair
+        {0.90f, 0.74f, 0.62f}, // 1: Warm Light
+        {0.78f, 0.59f, 0.45f}, // 2: Olive / Tan
+        {0.58f, 0.40f, 0.28f}, // 3: Brown
+        {0.38f, 0.25f, 0.18f}  // 4: Deep
+    };
+    return palette[(idx >= 0 && idx < 5) ? idx : 1];
+}
+
+Vec3 GameState::getOutfitPrimary(int idx) {
+    static const Vec3 palette[5] = {
+        {0.13f, 0.18f, 0.30f}, // 0: SOLDIER Navy
+        {0.46f, 0.14f, 0.19f}, // 1: Crimson Guard
+        {0.12f, 0.34f, 0.32f}, // 2: Mako Emerald
+        {0.11f, 0.12f, 0.15f}, // 3: Obsidian Shadow
+        {0.72f, 0.74f, 0.78f}  // 4: Aether Ivory
+    };
+    return palette[(idx >= 0 && idx < 5) ? idx : 0];
+}
+
+Vec3 GameState::getOutfitAccent(int idx) {
+    static const Vec3 palette[5] = {
+        {0.20f, 0.76f, 0.88f}, // 0: Cyan steel
+        {0.88f, 0.68f, 0.26f}, // 1: Royal Gold
+        {0.22f, 0.96f, 0.76f}, // 2: Mako Teal
+        {0.62f, 0.30f, 0.88f}, // 3: Violet Lifestream
+        {0.32f, 0.66f, 0.95f}  // 4: Sapphire
+    };
+    return palette[(idx >= 0 && idx < 5) ? idx : 0];
+}
 
 const char* ResourceNode::label() const {
     switch (type) {
@@ -87,7 +159,6 @@ const std::vector<CraftRecipe>& GameState::getRecipes() {
     return RECIPES;
 }
 
-// Classic RuneScape-style exponential XP curve (scaled slightly faster for mobile pacing)
 int GameState::xpForLevel(int level) {
     if (level <= 1) return 0;
     double pts = 0.0;
@@ -123,11 +194,85 @@ int GameState::randRange(int lo, int hi) {
     return lo + static_cast<int>(nextRand() % static_cast<uint32_t>(hi - lo + 1));
 }
 
+static std::string sanitizeName(const std::string& raw) {
+    std::string out;
+    for (char c : raw) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '_') {
+            out.push_back(c);
+            if (out.size() >= 16) break;
+        }
+    }
+    while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out.empty() ? "Strife" : out;
+}
+
+static ItemId weaponForStarterIdx(int idx) {
+    switch (idx) {
+        case 1: return ItemId::SoldierKatana;
+        case 2: return ItemId::CitadelBladeShield;
+        case 3: return ItemId::LifestreamStaff;
+        default: return ItemId::IronBusterSword;
+    }
+}
+
+static CombatStyle defaultStyleForWeapon(WeaponClass wc) {
+    switch (wc) {
+        case WeaponClass::BusterSword: return CombatStyle::Aggressive;
+        case WeaponClass::Katana:      return CombatStyle::Accurate;
+        case WeaponClass::SwordShield: return CombatStyle::Defensive;
+        case WeaponClass::MakoStaff:   return CombatStyle::Controlled;
+    }
+    return CombatStyle::Controlled;
+}
+
+void GameState::setCharacterPreview(const std::string& name, int build, int hairStyle,
+                                    int hairColorIdx, int skinToneIdx, int outfitIdx, int starterWeaponIdx) {
+    player.profile.name = sanitizeName(name);
+    player.profile.build = std::max(0, std::min(2, build));
+    player.profile.hairStyle = std::max(0, std::min(3, hairStyle));
+    player.profile.hairColorIdx = std::max(0, std::min(5, hairColorIdx));
+    player.profile.skinToneIdx = std::max(0, std::min(4, skinToneIdx));
+    player.profile.outfitIdx = std::max(0, std::min(4, outfitIdx));
+    player.equippedWeapon = weaponForStarterIdx(starterWeaponIdx);
+    player.combatStyle = defaultStyleForWeapon(getEquippedWeaponClass());
+    player.weaponDrawn = true;
+}
+
+void GameState::finalizeCharacter(const std::string& name, int build, int hairStyle,
+                                  int hairColorIdx, int skinToneIdx, int outfitIdx, int starterWeaponIdx) {
+    setCharacterPreview(name, build, hairStyle, hairColorIdx, skinToneIdx, outfitIdx, starterWeaponIdx);
+    player.profile.created = true;
+    inCharacterCreator = false;
+    player.weaponDrawn = false;
+    player.yaw = PI;
+
+    // Give starter alternative weapons in bag so player can test weapon styles immediately too!
+    const ItemId starters[4] = {
+        ItemId::IronBusterSword, ItemId::SoldierKatana,
+        ItemId::CitadelBladeShield, ItemId::LifestreamStaff
+    };
+    for (ItemId wid : starters) {
+        if (wid != player.equippedWeapon && countItem(wid) == 0) {
+            addItem(wid, 1);
+        }
+    }
+
+    addLog("Welcome, " + player.profile.name + "! Training: " + getCombatStyleName(player.combatStyle) +
+           " (" + getCombatStyleXpLabel(player.combatStyle) + ").");
+}
+
+void GameState::setCombatStyle(CombatStyle style) {
+    player.combatStyle = style;
+    addLog(std::string("Combat Style: ") + getCombatStyleName(style) + " — trains " + getCombatStyleXpLabel(style) + ".");
+}
+
 void GameState::reset() {
     player = PlayerState{};
     player.pos = {0.0f, WorldTerrain::getHeight(0.0f, 9.5f), 9.5f};
     player.targetPos = player.pos;
-    player.yaw = PI; // Face north toward the glowing Mako Reactor Fountain
+    player.yaw = PI;
 
     const char* skillNames[SKILL_COUNT] = {
         "Attack", "Strength", "Defense", "Magic",
@@ -139,10 +284,10 @@ void GameState::reset() {
         player.skills[i].level = 1;
         player.skills[i].xp = 0;
     }
-    // Start with a bit of starter gear & supplies
     addItem(ItemId::MakoPotion, 2);
     addItem(ItemId::CookedTrout, 2);
 
+    inCharacterCreator = true;
     worldTime = 0.0f;
     tickAccumulator = 0.0f;
     tickCount = 0;
@@ -155,8 +300,7 @@ void GameState::reset() {
 
     populateWorld();
 
-    addLog("Welcome to Mako Realm! Tap the world to move, gather resources, or battle.");
-    addLog("Tip: Fill ATB bars to cast Materia spells, and unleash Cross-Slash at 100% Limit!");
+    addLog("Welcome to Mako Realm! Tap the world to move, gather, or battle.");
 }
 
 void GameState::populateWorld() {
@@ -181,51 +325,46 @@ void GameState::populateWorld() {
         resources.push_back(n);
     };
 
-    // Interactive Town Stations (Aetherbrook Citadel)
+    // Town stations
     addNode(ResourceType::CraftingAnvil,   -10.5f, -3.5f, 1.5f, 1.0f, 1.0f);
     addNode(ResourceType::CookingCampfire,   9.5f, -3.5f, 1.5f, 1.0f, 1.0f);
 
-    // Whispering Mako Forest (SW & W) — Oak & Aether-Willow trees
+    // Whispering Mako Woods
     const Vec2 oakCoords[] = {
         {-16.0f, 11.0f}, {-22.0f, 15.0f}, {-28.0f, 10.0f}, {-19.0f, 22.0f},
         {-29.0f, 24.0f}, {-35.0f, 17.0f}, {-13.0f, 25.0f}, {-24.0f, 32.0f}
     };
     for (auto c : oakCoords) {
-        addNode(ResourceType::OakTree, c.x, c.y, 1.8f, 1.0f + (nextRand() % 25) * 0.01f, 10.0f);
+        addNode(ResourceType::OakTree, c.x, c.y, 1.8f, 0.95f + (nextRand() % 25) * 0.01f, 10.0f);
     }
     const Vec2 willowCoords[] = {
         {-34.0f, 28.0f}, {-26.0f, 38.0f}, {-39.0f, 22.0f}, {-17.0f, 34.0f}
     };
     for (auto c : willowCoords) {
-        addNode(ResourceType::AetherWillow, c.x, c.y, 2.0f, 1.15f, 14.0f);
+        addNode(ResourceType::AetherWillow, c.x, c.y, 2.0f, 1.1f, 14.0f);
     }
 
-    // Crystal Quarry (E & NE) — Iron, Mithril, and glowing Mako Crystal veins
+    // Crystal Quarry
     const Vec2 ironCoords[] = {
         {21.0f, -12.0f}, {26.0f, -18.0f}, {23.0f, -24.0f}, {31.0f, -14.0f}
     };
-    for (auto c : ironCoords) {
-        addNode(ResourceType::IronVein, c.x, c.y, 1.7f, 1.05f, 10.0f);
-    }
+    for (auto c : ironCoords) addNode(ResourceType::IronVein, c.x, c.y, 1.7f, 1.05f, 10.0f);
+
     const Vec2 mithrilCoords[] = {
         {35.0f, -21.0f}, {40.0f, -27.0f}, {33.0f, -31.0f}
     };
-    for (auto c : mithrilCoords) {
-        addNode(ResourceType::MithrilVein, c.x, c.y, 1.8f, 1.15f, 14.0f);
-    }
+    for (auto c : mithrilCoords) addNode(ResourceType::MithrilVein, c.x, c.y, 1.8f, 1.15f, 14.0f);
+
     const Vec2 makoCoords[] = {
         {17.0f, -15.0f}, {29.0f, -26.0f}, {38.0f, -19.0f}, {42.0f, -31.0f}, {11.0f, -32.0f}
     };
-    for (auto c : makoCoords) {
-        addNode(ResourceType::MakoCrystalVein, c.x, c.y, 1.9f, 1.25f, 13.0f);
-    }
+    for (auto c : makoCoords) addNode(ResourceType::MakoCrystalVein, c.x, c.y, 1.9f, 1.25f, 13.0f);
 
-    // Luminous River Fishing Spots (SE near the pier)
+    // Luminous River Fishing Spots
     addNode(ResourceType::FishingTrout,      22.5f, 16.5f, 2.4f, 1.0f, 8.0f);
     addNode(ResourceType::FishingTrout,      26.0f, 22.8f, 2.4f, 1.0f, 8.0f);
     addNode(ResourceType::FishingMakoSalmon, 27.5f, 19.5f, 2.6f, 1.1f, 11.0f);
 
-    // Monsters across biomes
     int nextEnemyId = 1;
     auto addEnemy = [&](EnemyKind kind, const char* name, float x, float z, int lvl,
                         int hp, int atk, ElementType weak, int xp, int gil, float radius, bool boss) {
@@ -248,42 +387,35 @@ void GameState::populateWorld() {
         enemies.push_back(e);
     };
 
-    // Forest enemies (accessible early-game targets near south/west)
     addEnemy(EnemyKind::MakoScrapper, "Mako Scrapper", -14.0f, 16.0f, 3, 55, 6, ElementType::Fire, 55, 28, 1.05f, false);
     addEnemy(EnemyKind::MakoScrapper, "Mako Scrapper", -23.0f, 19.0f, 4, 65, 7, ElementType::Fire, 62, 34, 1.05f, false);
     addEnemy(EnemyKind::GuardHound,   "Shinra Hound",  -18.0f, 28.0f, 6, 85, 9, ElementType::Ice,  85, 48, 1.15f, false);
     addEnemy(EnemyKind::GuardHound,   "Shinra Hound",   10.0f, 21.0f, 5, 78, 8, ElementType::Ice,  78, 42, 1.15f, false);
-
-    // Quarry & Ruins mid-tier enemies
     addEnemy(EnemyKind::MakoSentinel, "Mako Sentinel",  26.0f, -20.0f, 9, 125, 13, ElementType::Lightning, 120, 75, 1.25f, false);
     addEnemy(EnemyKind::MakoSentinel, "Mako Sentinel",  -8.0f, -31.0f, 10, 135, 14, ElementType::Lightning, 130, 82, 1.25f, false);
     addEnemy(EnemyKind::MakoSentinel, "Mako Sentinel",   9.0f, -33.0f, 10, 135, 14, ElementType::Lightning, 130, 82, 1.25f, false);
-
-    // Northern Ruins Boss!
     addEnemy(EnemyKind::AncientMakoGolem, "Ancient Mako Golem", 0.0f, -45.0f, 18, 340, 20, ElementType::Lightning, 420, 350, 2.2f, true);
 
-    // NPCs in Aetherbrook Citadel
     npcs.push_back({
         1, "Forge-Master Cid", "Mako Armorer",
-        "Mine 2 Iron Ore & 2 Mako Crystals in the Eastern Quarry, then forge a Mako Buster Blade at my Anvil!",
+        "Mine 2 Iron Ore & 2 Mako Crystals in the Eastern Quarry, then forge a Mako weapon at my Anvil!",
         {-8.2f, WorldTerrain::getHeight(-8.2f, -4.2f), -4.2f}, 0.6f, {0.32f, 0.36f, 0.44f}, 0
     });
     npcs.push_back({
         2, "Captain Aeris", "Citadel Warden",
-        "The watch needs food! Head SE to the Luminous River Pier, catch 2 Mako Salmon, and sear them on our Campfire.",
+        "Head SE to the Luminous River Pier, catch 2 Mako Salmon, and sear them on our Campfire.",
         {7.2f, WorldTerrain::getHeight(7.2f, -3.8f), -3.8f}, -0.6f, {0.72f, 0.22f, 0.34f}, 1
     });
     npcs.push_back({
         3, "Elder Rowan", "Lifestream Sage",
-        "An Ancient Mako Golem has awakened in the Northern Tech Ruins. Stagger it with Thunder Materia and claim Meteor!",
+        "An Ancient Mako Golem has awakened in the Northern Tech Ruins. Stagger it with Thunder Materia!",
         {0.0f, WorldTerrain::getHeight(0.0f, -6.5f), -6.5f}, 0.0f, {0.16f, 0.56f, 0.58f}, 2
     });
 
-    // 3 RuneScape-style Multi-Step Quests (active from start for smooth mobile onboarding)
     quests.push_back({
         0, "Echoes of the Forge",
-        "Forge a Mako Buster Blade at Cid's Anvil using Iron Ore and Mako Crystals.",
-        "Craft 1 Mako Buster Blade",
+        "Forge a Mako Buster Blade, Masamune Aether, or Aegis Shield at Cid's Anvil.",
+        "Forge 1 Masterwork Mako Weapon",
         true, false, 0, 1, 200, SkillId::Crafting, 180, ItemId::MakoPotion
     });
     quests.push_back({
@@ -298,6 +430,10 @@ void GameState::populateWorld() {
         "Defeat the Ancient Mako Golem",
         true, false, 0, 1, 500, SkillId::Attack, 400, ItemId::MeteorMateria
     });
+}
+
+WeaponClass GameState::getEquippedWeaponClass() const {
+    return getItemDef(player.equippedWeapon).weaponClass;
 }
 
 int GameState::getCombatLevel() const {
@@ -317,17 +453,23 @@ int GameState::getTotalLevel() const {
 int GameState::getAttackPower() const {
     int atk = player.skills[static_cast<size_t>(SkillId::Attack)].level;
     int str = player.skills[static_cast<size_t>(SkillId::Strength)].level;
-    return 6 + atk * 2 + str * 3 + getItemDef(player.equippedWeapon).power;
+    int base = 6 + atk * 2 + str * 3 + getItemDef(player.equippedWeapon).power;
+    if (player.combatStyle == CombatStyle::Aggressive) base = static_cast<int>(base * 1.15f);
+    else if (player.combatStyle == CombatStyle::Controlled) base = static_cast<int>(base * 1.05f);
+    return base;
 }
 
 int GameState::getDefensePower() const {
     int def = player.skills[static_cast<size_t>(SkillId::Defense)].level;
-    return 3 + def * 2 + getItemDef(player.equippedArmor).power;
+    int base = 3 + def * 2 + getItemDef(player.equippedArmor).power + getItemDef(player.equippedWeapon).defenseBonus;
+    if (player.combatStyle == CombatStyle::Defensive) base = static_cast<int>(base * 1.25f);
+    else if (player.combatStyle == CombatStyle::Controlled) base = static_cast<int>(base * 1.08f);
+    return base;
 }
 
 int GameState::getMagicPower() const {
     int mag = player.skills[static_cast<size_t>(SkillId::Magic)].level;
-    int bonus = countItem(ItemId::MeteorMateria) > 0 ? 15 : 0;
+    int bonus = (countItem(ItemId::MeteorMateria) > 0 ? 15 : 0) + getItemDef(player.equippedWeapon).magicBonus;
     return 12 + mag * 4 + bonus;
 }
 
@@ -398,15 +540,36 @@ void GameState::addXp(SkillId skill, int amount) {
         pushFloating(player.pos + Vec3(0.0f, 2.85f, 0.0f), lvlBuf, {1.0f, 0.90f, 0.30f}, true);
         pushVfx(VfxKind::LevelUpPillar, player.pos, player.pos + Vec3(0, 5.5f, 0), {0.22f, 0.98f, 0.85f}, 1.3f, 1.4f);
         pushSound(SoundCue::LevelUp);
-        addLog(std::string("Congratulations! Your ") + s.name + " level is now " + std::to_string(s.level) + "!");
+        addLog(std::string("Level Up! ") + s.name + " is now Lv " + std::to_string(s.level) + "!");
+    }
+}
+
+// Classic RuneScape Combat Style XP routing!
+void GameState::awardMeleeCombatXp(int xpAmount) {
+    if (xpAmount <= 0) return;
+    switch (player.combatStyle) {
+        case CombatStyle::Accurate:
+            addXp(SkillId::Attack, xpAmount);
+            break;
+        case CombatStyle::Aggressive:
+            addXp(SkillId::Strength, xpAmount);
+            break;
+        case CombatStyle::Defensive:
+            addXp(SkillId::Defense, xpAmount);
+            break;
+        case CombatStyle::Controlled: {
+            int split = std::max(1, xpAmount / 3);
+            addXp(SkillId::Attack, split);
+            addXp(SkillId::Strength, split);
+            addXp(SkillId::Defense, std::max(1, xpAmount - split * 2));
+            break;
+        }
     }
 }
 
 void GameState::addLog(const std::string& msg) {
     combatLog.push_back(msg);
-    if (combatLog.size() > 14) {
-        combatLog.erase(combatLog.begin());
-    }
+    if (combatLog.size() > 14) combatLog.erase(combatLog.begin());
 }
 
 void GameState::pushFloating(const Vec3& pos, const std::string& text, const Vec3& color, bool big) {
@@ -417,9 +580,7 @@ void GameState::pushFloating(const Vec3& pos, const std::string& text, const Vec
     fe.lifetime = big ? 1.9f : 1.35f;
     fe.isBig = big;
     floatingEvents.push_back(fe);
-    if (floatingEvents.size() > 36) {
-        floatingEvents.erase(floatingEvents.begin());
-    }
+    if (floatingEvents.size() > 36) floatingEvents.erase(floatingEvents.begin());
 }
 
 void GameState::pushVfx(VfxKind kind, const Vec3& start, const Vec3& end, const Vec3& color, float duration, float scale) {
@@ -434,9 +595,7 @@ void GameState::pushVfx(VfxKind kind, const Vec3& start, const Vec3& end, const 
 }
 
 void GameState::pushSound(SoundCue cue) {
-    if (pendingSounds.size() < 16) {
-        pendingSounds.push_back(cue);
-    }
+    if (pendingSounds.size() < 16) pendingSounds.push_back(cue);
 }
 
 Enemy* GameState::findEnemyById(int id) {
@@ -455,6 +614,7 @@ Npc* GameState::findNpcById(int id) {
 }
 
 void GameState::setJoystickInput(float jx, float jy, float cameraYaw) {
+    if (inCharacterCreator) { joyInput_ = {0, 0}; return; }
     joyInput_ = {clampf(jx, -1.0f, 1.0f), clampf(jy, -1.0f, 1.0f)};
     joyCamYaw_ = cameraYaw;
     if (joyInput_.length() > 0.12f) {
@@ -465,6 +625,7 @@ void GameState::setJoystickInput(float jx, float jy, float cameraYaw) {
 }
 
 void GameState::commandMoveTo(const Vec3& worldPos) {
+    if (inCharacterCreator) return;
     player.targetPos = {worldPos.x, WorldTerrain::getHeight(worldPos.x, worldPos.z), worldPos.z};
     player.hasMoveTarget = true;
     player.targetEnemyId = -1;
@@ -475,16 +636,14 @@ void GameState::commandMoveTo(const Vec3& worldPos) {
 }
 
 void GameState::commandInteractAt(const Vec3& worldPos) {
-    // 1. Check enemies first (within generous touch radius)
+    if (inCharacterCreator) return;
+
     int bestEnemy = -1;
     float bestDist = 3.2f;
     for (const auto& e : enemies) {
         if (!e.alive) continue;
         float d = distXZ(worldPos, e.pos);
-        if (d < e.radius + 1.8f && d < bestDist) {
-            bestDist = d;
-            bestEnemy = e.id;
-        }
+        if (d < e.radius + 1.8f && d < bestDist) { bestDist = d; bestEnemy = e.id; }
     }
     if (bestEnemy != -1) {
         player.targetEnemyId = bestEnemy;
@@ -499,7 +658,6 @@ void GameState::commandInteractAt(const Vec3& worldPos) {
         return;
     }
 
-    // 2. Check NPCs
     for (const auto& npc : npcs) {
         if (distXZ(worldPos, npc.pos) < 2.5f) {
             player.targetNpcId = npc.id;
@@ -510,16 +668,12 @@ void GameState::commandInteractAt(const Vec3& worldPos) {
         }
     }
 
-    // 3. Check Resources & Crafting Stations
     int bestRes = -1;
     float bestResDist = 3.2f;
     for (const auto& r : resources) {
         if (r.depleted) continue;
         float d = distXZ(worldPos, r.pos);
-        if (d < r.radius + 1.4f && d < bestResDist) {
-            bestResDist = d;
-            bestRes = r.id;
-        }
+        if (d < r.radius + 1.4f && d < bestResDist) { bestResDist = d; bestRes = r.id; }
     }
     if (bestRes != -1) {
         player.targetResourceId = bestRes;
@@ -532,13 +686,13 @@ void GameState::commandInteractAt(const Vec3& worldPos) {
         return;
     }
 
-    // 4. Otherwise walk to terrain spot
     commandMoveTo(worldPos);
 }
 
 void GameState::commandInteractNearest() {
-    float bestDist = 9.0f;
-    int bestType = 0; // 1=enemy, 2=resource, 3=npc
+    if (inCharacterCreator) return;
+    float bestDist = 9.5f;
+    int bestType = 0;
     int bestId = -1;
 
     for (const auto& e : enemies) {
@@ -571,7 +725,7 @@ void GameState::commandInteractNearest() {
         player.targetEnemyId = -1;
         player.targetResourceId = -1;
     } else {
-        addLog("Nothing nearby to interact with. Explore the woods, river, quarry, or north ruins!");
+        addLog("Nothing nearby. Explore the woods, river, quarry, or north ruins!");
     }
 }
 
@@ -584,18 +738,13 @@ void GameState::damageEnemy(Enemy& e, int baseDmg, ElementType elem, float stagg
         mult *= 1.55f;
         staggerAdd *= 1.85f;
     }
-    if (e.staggered) {
-        mult *= 2.0f;
-    }
-    if (isCrit) {
-        mult *= 1.35f;
-    }
+    if (e.staggered) mult *= 2.0f;
+    if (isCrit) mult *= 1.35f;
 
     int finalDmg = std::max(1, static_cast<int>(std::round(baseDmg * mult)));
     e.hp = std::max(0, e.hp - finalDmg);
     e.hitFlash = 0.25f;
 
-    // Build FF7 Remake Stagger Gauge
     if (!e.staggered) {
         e.stagger = std::min(100.0f, e.stagger + staggerAdd);
         if (e.stagger >= 100.0f) {
@@ -608,10 +757,15 @@ void GameState::damageEnemy(Enemy& e, int baseDmg, ElementType elem, float stagg
         }
     }
 
-    // Build Player Limit Break gauge
     player.limit = std::min(100.0f, player.limit + (hitWeakness ? 11.0f : 6.5f));
 
-    // Floating damage number
+    // Per-hit RuneScape XP drop! (Just like RuneScape — every hit awards combat XP based on your Combat Style!)
+    if (elem == ElementType::Physical) {
+        awardMeleeCombatXp(std::max(3, finalDmg / 2));
+    } else {
+        addXp(SkillId::Magic, std::max(4, finalDmg / 2));
+    }
+
     std::string txt = std::to_string(finalDmg);
     if (hitWeakness) txt += " WEAK!";
     else if (isCrit) txt += "!";
@@ -633,16 +787,16 @@ void GameState::damageEnemy(Enemy& e, int baseDmg, ElementType elem, float stagg
         addLog("Defeated " + e.name + "! +" + std::to_string(e.gilReward) + " Gil.");
         pushFloating(e.pos + Vec3(0, 2.5f, 0), "+" + std::to_string(e.gilReward) + " Gil", {1.0f, 0.88f, 0.30f}, false);
 
-        // Award RuneScape Combat XP
+        // Defeat bonus XP routed by RuneScape Combat Style!
         if (elem == ElementType::Physical) {
-            addXp(SkillId::Attack, e.xpReward / 2);
-            addXp(SkillId::Strength, e.xpReward / 2);
+            awardMeleeCombatXp(e.xpReward);
         } else {
             addXp(SkillId::Magic, e.xpReward);
+            if (player.combatStyle == CombatStyle::Defensive) {
+                addXp(SkillId::Defense, std::max(8, e.xpReward / 3));
+            }
         }
-        addXp(SkillId::Defense, std::max(8, e.xpReward / 4));
 
-        // Loot drops
         if (e.isBoss) {
             addItem(ItemId::MakoCrystal, 3);
             addItem(ItemId::MithrilOre, 2);
@@ -665,7 +819,7 @@ void GameState::damageEnemy(Enemy& e, int baseDmg, ElementType elem, float stagg
 }
 
 bool GameState::castAbility(AbilityId ability) {
-    // Cure doesn't require an enemy target
+    if (inCharacterCreator) return false;
     if (ability == AbilityId::Cure) {
         if (player.atb < 100.0f) { addLog("Need 1 ATB bar for Cure!"); return false; }
         if (player.mp < 10)      { addLog("Not enough MP for Cure!"); return false; }
@@ -682,7 +836,6 @@ bool GameState::castAbility(AbilityId ability) {
         return true;
     }
 
-    // Find current target or nearest alive enemy within 18m
     Enemy* target = findEnemyById(player.targetEnemyId);
     if (!target || !target->alive) {
         float bestD = 18.0f;
@@ -693,24 +846,15 @@ bool GameState::castAbility(AbilityId ability) {
         }
         if (target) player.targetEnemyId = target->id;
     }
-    if (!target || !target->alive) {
-        addLog("No enemy in range!");
-        return false;
-    }
+    if (!target || !target->alive) { addLog("No enemy in range!"); return false; }
+    if (player.atb < 100.0f) { addLog("Need 1 ATB bar to use Materia / Skills!"); return false; }
 
-    if (player.atb < 100.0f) {
-        addLog("Need 1 ATB bar to use Materia / Weapon Skills!");
-        return false;
-    }
-
-    // Face target
     Vec3 dir = target->pos - player.pos;
     player.yaw = std::atan2(dir.x, dir.z);
     player.weaponDrawn = true;
 
     if (ability == AbilityId::Braver) {
         if (distXZ(player.pos, target->pos) > 5.5f) {
-            // Leap closer to target like FF7 Remake Braver!
             Vec3 step = (target->pos - player.pos).normalized();
             Vec3 dst = target->pos - step * (target->radius + 1.4f);
             if (WorldTerrain::isWalkable(dst.x, dst.z)) {
@@ -721,17 +865,14 @@ bool GameState::castAbility(AbilityId ability) {
         player.swingTimer = 0.6f;
         cameraShake = std::max(cameraShake, 0.35f);
         int dmg = static_cast<int>(getAttackPower() * 2.15f) + randRange(4, 12);
+        float stag = (getEquippedWeaponClass() == WeaponClass::SwordShield) ? 42.0f : 28.0f;
         pushVfx(VfxKind::SlashArc, player.pos + Vec3(0, 1.4f, 0), target->pos + Vec3(0, 1.1f, 0), {0.18f, 0.92f, 1.0f}, 0.5f, 1.6f);
         pushSound(SoundCue::SwordHit);
-        damageEnemy(*target, dmg, ElementType::Physical, 28.0f, true, "BRAVER");
+        damageEnemy(*target, dmg, ElementType::Physical, stag, true, "BRAVER");
         return true;
     }
 
-    // Elemental Materia spells cost 1 ATB + 12 MP
-    if (player.mp < 12) {
-        addLog("Not enough MP! Eat Mako Salmon or wait to regenerate.");
-        return false;
-    }
+    if (player.mp < 12) { addLog("Not enough MP!"); return false; }
     player.atb -= 100.0f;
     player.mp -= 12;
     player.castTimer = 0.55f;
@@ -742,26 +883,24 @@ bool GameState::castAbility(AbilityId ability) {
         pushVfx(VfxKind::Fireball, player.pos + Vec3(0, 1.5f, 0), target->pos + Vec3(0, 1.2f, 0), {1.0f, 0.38f, 0.12f}, 0.55f, 1.3f);
         pushSound(SoundCue::FireCast);
         damageEnemy(*target, static_cast<int>(magBase * 1.45f), ElementType::Fire, 22.0f, false, "FIRE");
-        addXp(SkillId::Magic, 28);
     } else if (ability == AbilityId::Blizzard) {
         target->chillTimer = 6.0f;
         pushVfx(VfxKind::IceSpike, target->pos + Vec3(0, 0.1f, 0), target->pos + Vec3(0, 2.8f, 0), {0.32f, 0.84f, 1.0f}, 0.75f, 1.35f);
         pushSound(SoundCue::IceCast);
         damageEnemy(*target, static_cast<int>(magBase * 1.35f), ElementType::Ice, 28.0f, false, "BLIZZARD");
-        addXp(SkillId::Magic, 28);
     } else if (ability == AbilityId::Thunder) {
         pushVfx(VfxKind::LightningBolt, target->pos + Vec3(0, 14.0f, 0), target->pos + Vec3(0, 0.4f, 0), {0.98f, 0.94f, 0.32f}, 0.55f, 1.45f);
         pushSound(SoundCue::ThunderCast);
         cameraShake = std::max(cameraShake, 0.32f);
         damageEnemy(*target, static_cast<int>(magBase * 1.40f), ElementType::Lightning, 42.0f, false, "THUNDER");
-        addXp(SkillId::Magic, 30);
     }
     return true;
 }
 
 bool GameState::useLimitBreak() {
+    if (inCharacterCreator) return false;
     if (player.limit < 100.0f) {
-        addLog("Limit Break gauge not full yet (" + std::to_string(static_cast<int>(player.limit)) + "%)!");
+        addLog("Limit Break not full (" + std::to_string(static_cast<int>(player.limit)) + "%)!");
         return false;
     }
 
@@ -775,12 +914,8 @@ bool GameState::useLimitBreak() {
         }
         if (target) player.targetEnemyId = target->id;
     }
-    if (!target || !target->alive) {
-        addLog("No enemy nearby for Limit Break!");
-        return false;
-    }
+    if (!target || !target->alive) { addLog("No enemy nearby for Limit Break!"); return false; }
 
-    // Dash right to target
     Vec3 step = (target->pos - player.pos).normalized();
     Vec3 dst = target->pos - step * (target->radius + 1.5f);
     if (WorldTerrain::isWalkable(dst.x, dst.z)) {
@@ -801,8 +936,7 @@ bool GameState::useLimitBreak() {
 
     int dmg = static_cast<int>((getAttackPower() + getMagicPower()) * 2.65f) + randRange(15, 30);
     damageEnemy(*target, dmg, ElementType::Physical, 65.0f, true, "CROSS-SLASH");
-    addXp(SkillId::Attack, 45);
-    addXp(SkillId::Strength, 45);
+    awardMeleeCombatXp(60);
     return true;
 }
 
@@ -815,11 +949,8 @@ bool GameState::useInventorySlot(int slotIndex) {
     if (def.category == ItemCategory::Food || def.category == ItemCategory::Consumable) {
         int heal = def.power;
         player.hp = std::min(player.maxHp, player.hp + heal);
-        if (slot.id == ItemId::CookedMakoSalmon) {
-            player.mp = std::min(player.maxMp, player.mp + 25);
-        } else if (slot.id == ItemId::MakoPotion) {
-            player.mp = std::min(player.maxMp, player.mp + 40);
-        }
+        if (slot.id == ItemId::CookedMakoSalmon) player.mp = std::min(player.maxMp, player.mp + 25);
+        else if (slot.id == ItemId::MakoPotion)  player.mp = std::min(player.maxMp, player.mp + 40);
         pushFloating(player.pos + Vec3(0, 2.2f, 0), "+" + std::to_string(heal) + " HP", {0.28f, 1.0f, 0.52f}, false);
         pushVfx(VfxKind::CureSpiral, player.pos, player.pos + Vec3(0, 2.4f, 0), {0.25f, 0.95f, 0.65f}, 0.65f, 0.9f);
         pushSound(SoundCue::CureCast);
@@ -832,7 +963,9 @@ bool GameState::useInventorySlot(int slotIndex) {
         player.equippedWeapon = slot.id;
         removeItem(slot.id, 1);
         if (old != ItemId::None) addItem(old, 1);
-        addLog(std::string("Equipped ") + def.name + "!");
+        // Auto-suggest matching Combat Style when swapping weapons (player can override anytime!)
+        player.combatStyle = defaultStyleForWeapon(def.weaponClass);
+        addLog(std::string("Equipped ") + def.name + " (" + getCombatStyleName(player.combatStyle) + ").");
         return true;
     }
     if (def.category == ItemCategory::Armor) {
@@ -864,11 +997,15 @@ bool GameState::craftRecipe(int recipeId) {
     removeItem(r.ing1, r.count1);
     if (r.ing2 != ItemId::None) removeItem(r.ing2, r.count2);
 
-    // Auto-equip crafted upgrades if stronger
-    if (r.output == ItemId::MakoBusterBlade && player.equippedWeapon != ItemId::MakoBusterBlade) {
+    bool isMasterworkWeapon = (r.output == ItemId::MakoBusterBlade ||
+                               r.output == ItemId::MakoKatana ||
+                               r.output == ItemId::MakoAegisShield);
+    if (isMasterworkWeapon) {
         addItem(player.equippedWeapon, 1);
-        player.equippedWeapon = ItemId::MakoBusterBlade;
-        addLog("Forged & equipped Mako Buster Blade!");
+        player.equippedWeapon = r.output;
+        player.combatStyle = defaultStyleForWeapon(getItemDef(r.output).weaponClass);
+        addLog(std::string("Forged & equipped ") + r.name + "!");
+        if (!quests[0].completed) quests[0].progress = 1;
     } else if (r.output == ItemId::MakoAegisArmor && player.equippedArmor != ItemId::MakoAegisArmor) {
         addItem(player.equippedArmor, 1);
         player.equippedArmor = ItemId::MakoAegisArmor;
@@ -883,10 +1020,6 @@ bool GameState::craftRecipe(int recipeId) {
             r.isCooking ? Vec3(1.0f, 0.62f, 0.18f) : Vec3(0.22f, 0.96f, 0.88f), 0.7f, 1.3f);
     pushSound(SoundCue::CraftAnvil);
 
-    // Update quests
-    if (r.output == ItemId::MakoBusterBlade && !quests[0].completed) {
-        quests[0].progress = 1;
-    }
     if (r.output == ItemId::CookedMakoSalmon && !quests[1].completed) {
         quests[1].progress = std::min(quests[1].target, quests[1].progress + 1);
     }
@@ -909,9 +1042,7 @@ void GameState::checkQuestProgress() {
             q.completed = true;
             player.gil += q.rewardGil;
             addXp(q.rewardSkill, q.rewardXp);
-            if (q.rewardItem != ItemId::None) {
-                addItem(q.rewardItem, 1);
-            }
+            if (q.rewardItem != ItemId::None) addItem(q.rewardItem, 1);
             pushFloating(player.pos + Vec3(0, 3.0f, 0), "QUEST COMPLETE!", {1.0f, 0.92f, 0.28f}, true);
             pushVfx(VfxKind::LevelUpPillar, player.pos, player.pos + Vec3(0, 6.0f, 0), {1.0f, 0.85f, 0.25f}, 1.5f, 1.6f);
             pushSound(SoundCue::LevelUp);
@@ -923,6 +1054,14 @@ void GameState::checkQuestProgress() {
 void GameState::update(float dt) {
     dt = clampf(dt, 0.0f, 0.1f);
     worldTime += dt;
+
+    // Gentle turntable rotation while customizing hero in Character Creator
+    if (inCharacterCreator) {
+        player.yaw = std::fmod(player.yaw + dt * 0.42f, TWO_PI);
+        player.animPhase += dt * 2.0f;
+        return;
+    }
+
     cameraShake = std::max(0.0f, cameraShake - dt * 1.6f);
     limitCinematicTimer = std::max(0.0f, limitCinematicTimer - dt);
     player.swingTimer = std::max(0.0f, player.swingTimer - dt);
@@ -930,23 +1069,19 @@ void GameState::update(float dt) {
     player.hitFlash = std::max(0.0f, player.hitFlash - dt);
     if (activeDialogTimer > 0.0f) {
         activeDialogTimer = std::max(0.0f, activeDialogTimer - dt);
-        if (activeDialogTimer <= 0.0f) {
-            activeDialogNpc.clear();
-            activeDialogText.clear();
-        }
+        if (activeDialogTimer <= 0.0f) { activeDialogNpc.clear(); activeDialogText.clear(); }
     }
 
-    // Passive ATB & MP regeneration
     float atbRate = (player.action == PlayerAction::Combat) ? 24.0f : 14.0f;
-    if (player.equippedWeapon == ItemId::MakoBusterBlade) atbRate *= 1.25f;
+    if (player.equippedWeapon == ItemId::MakoBusterBlade || player.equippedWeapon == ItemId::LifestreamStaff) {
+        atbRate *= 1.25f;
+    }
     player.atb = std::min(player.maxAtb, player.atb + atbRate * dt);
 
-    // Movement via virtual joystick OR tap-to-move / chase target
     Vec3 desiredDir{0.0f, 0.0f, 0.0f};
     bool moving = false;
 
     if (joyInput_.length() > 0.12f) {
-        // Camera-relative movement
         float sy = std::sin(joyCamYaw_);
         float cy = std::cos(joyCamYaw_);
         Vec3 forward{-sy, 0.0f, -cy};
@@ -964,7 +1099,9 @@ void GameState::update(float dt) {
                 player.action = PlayerAction::Idle;
             } else {
                 float d = distXZ(player.pos, e->pos);
-                float engageDist = e->radius + 1.75f;
+                float engageDist = (getEquippedWeaponClass() == WeaponClass::MakoStaff)
+                                       ? (e->radius + 7.5f)
+                                       : (e->radius + 1.75f);
                 if (d > engageDist) {
                     desiredDir = (e->pos - player.pos);
                     desiredDir.y = 0.0f;
@@ -1047,7 +1184,6 @@ void GameState::update(float dt) {
         } else {
             player.hasMoveTarget = false;
         }
-        // Keep pier height smooth when walking over wooden pier
         float groundY = WorldTerrain::getHeight(player.pos.x, player.pos.z);
         if (player.pos.x >= 14.5f && player.pos.x <= 26.5f && player.pos.z >= 17.2f && player.pos.z <= 21.8f) {
             groundY = std::max(groundY, WorldTerrain::WATER_LEVEL + 0.42f);
@@ -1059,23 +1195,18 @@ void GameState::update(float dt) {
         player.animPhase += dt * 2.2f;
     }
 
-    // Track proximity to Anvil & Campfire
     nearAnvil = false;
     nearCampfire = false;
     for (auto& r : resources) {
         r.shakeTimer = std::max(0.0f, r.shakeTimer - dt);
         if (r.depleted) {
             r.respawnTimer -= dt;
-            if (r.respawnTimer <= 0.0f) {
-                r.depleted = false;
-                r.respawnTimer = 0.0f;
-            }
+            if (r.respawnTimer <= 0.0f) { r.depleted = false; r.respawnTimer = 0.0f; }
         }
         if (r.type == ResourceType::CraftingAnvil && distXZ(player.pos, r.pos) < 5.5f) nearAnvil = true;
         if (r.type == ResourceType::CookingCampfire && distXZ(player.pos, r.pos) < 5.5f) nearCampfire = true;
     }
 
-    // Update enemies (respawn, smooth chase, stagger timer, status)
     for (auto& e : enemies) {
         e.hitFlash = std::max(0.0f, e.hitFlash - dt);
         e.attackCooldown = std::max(0.0f, e.attackCooldown - dt);
@@ -1083,21 +1214,15 @@ void GameState::update(float dt) {
         if (!e.alive) {
             e.respawnTimer -= dt;
             if (e.respawnTimer <= 0.0f) {
-                e.alive = true;
-                e.hp = e.maxHp;
-                e.pos = e.homePos;
-                e.stagger = 0.0f;
-                e.staggered = false;
+                e.alive = true; e.hp = e.maxHp; e.pos = e.homePos;
+                e.stagger = 0.0f; e.staggered = false;
             }
             continue;
         }
         if (e.staggered) {
             e.staggerTimer -= dt;
-            if (e.staggerTimer <= 0.0f) {
-                e.staggered = false;
-                e.stagger = 0.0f;
-            }
-            continue; // Staggered enemies cannot move or attack!
+            if (e.staggerTimer <= 0.0f) { e.staggered = false; e.stagger = 0.0f; }
+            continue;
         }
 
         float distPlayer = distXZ(e.pos, player.pos);
@@ -1106,35 +1231,26 @@ void GameState::update(float dt) {
         float speed = (e.chillTimer > 0.0f ? 1.8f : 3.2f) * (e.isBoss ? 0.78f : 1.0f);
 
         if (engaged && distPlayer > e.radius + 1.55f) {
-            Vec3 d = (player.pos - e.pos);
-            d.y = 0.0f;
-            d = d.normalized();
+            Vec3 d = (player.pos - e.pos); d.y = 0.0f; d = d.normalized();
             Vec3 next = e.pos + d * (speed * dt);
             if (WorldTerrain::isWalkable(next.x, next.z)) {
-                e.pos.x = next.x;
-                e.pos.z = next.z;
+                e.pos.x = next.x; e.pos.z = next.z;
                 e.pos.y = WorldTerrain::getHeight(e.pos.x, e.pos.z);
             }
             e.yaw = angleLerp(e.yaw, std::atan2(d.x, d.z), dt * 7.0f);
             e.animPhase += dt * 7.0f;
         } else if (!engaged && distHome > 1.2f) {
-            Vec3 d = (e.homePos - e.pos);
-            d.y = 0.0f;
-            d = d.normalized();
-            e.pos.x += d.x * (2.4f * dt);
-            e.pos.z += d.z * (2.4f * dt);
+            Vec3 d = (e.homePos - e.pos); d.y = 0.0f; d = d.normalized();
+            e.pos.x += d.x * (2.4f * dt); e.pos.z += d.z * (2.4f * dt);
             e.pos.y = WorldTerrain::getHeight(e.pos.x, e.pos.z);
             e.yaw = angleLerp(e.yaw, std::atan2(d.x, d.z), dt * 5.0f);
             e.animPhase += dt * 5.0f;
         } else {
-            if (engaged) {
-                e.yaw = angleLerp(e.yaw, std::atan2(player.pos.x - e.pos.x, player.pos.z - e.pos.z), dt * 8.0f);
-            }
+            if (engaged) e.yaw = angleLerp(e.yaw, std::atan2(player.pos.x - e.pos.x, player.pos.z - e.pos.z), dt * 8.0f);
             e.animPhase += dt * 2.0f;
         }
     }
 
-    // Update floating text & VFX
     for (auto it = floatingEvents.begin(); it != floatingEvents.end(); ) {
         it->age += dt;
         it->worldPos.y += dt * 0.95f;
@@ -1147,7 +1263,6 @@ void GameState::update(float dt) {
         else ++it;
     }
 
-    // Classic RuneScape 0.6s Game Tick Loop!
     tickAccumulator += dt;
     while (tickAccumulator >= TICK_INTERVAL) {
         tickAccumulator -= TICK_INTERVAL;
@@ -1157,71 +1272,68 @@ void GameState::update(float dt) {
 
 void GameState::onGameTick() {
     ++tickCount;
-
-    // Gentle HP/MP regen out of combat
     if (tickCount % 3 == 0) {
         if (player.mp < player.maxMp) player.mp = std::min(player.maxMp, player.mp + 2);
         if (player.action != PlayerAction::Combat && player.hp < player.maxHp) {
             player.hp = std::min(player.maxHp, player.hp + 3);
         }
     }
-
     processPlayerTick();
     processEnemyTicks();
 }
 
 void GameState::processPlayerTick() {
-    // 1. Combat tick (every 2 ticks = 1.2s Buster Sword cleave)
     if (player.targetEnemyId != -1 && player.autoCombat) {
         Enemy* e = findEnemyById(player.targetEnemyId);
-        if (e && e->alive && distXZ(player.pos, e->pos) <= e->radius + 2.3f) {
+        WeaponClass wc = getEquippedWeaponClass();
+        float range = (wc == WeaponClass::MakoStaff) ? (e ? e->radius + 8.5f : 9.0f) : (e ? e->radius + 2.3f : 3.0f);
+
+        if (e && e->alive && distXZ(player.pos, e->pos) <= range) {
+            // Katana strikes faster (every 2 ticks with high crit), others every 2 ticks
             if (tickCount % 2 == 0) {
                 player.swingTimer = 0.45f;
-                int atk = getAttackPower();
-                int dmg = randRange(std::max(3, atk / 2), atk);
-                bool crit = (nextRand() % 100) < 16;
-                player.atb = std::min(player.maxAtb, player.atb + 18.0f);
-                pushVfx(VfxKind::SlashArc, player.pos + Vec3(0, 1.3f, 0), e->pos + Vec3(0, 1.1f, 0),
-                        player.equippedWeapon == ItemId::MakoBusterBlade ? Vec3(0.18f, 0.96f, 0.85f) : Vec3(0.85f, 0.92f, 1.0f),
-                        0.32f, 1.1f);
-                pushSound(SoundCue::SwordHit);
-                damageEnemy(*e, dmg, ElementType::Physical, crit ? 14.0f : 8.5f, crit);
+                int critChance = 15;
+                if (player.combatStyle == CombatStyle::Accurate) critChance += 12;
+                if (wc == WeaponClass::Katana) critChance += 15;
+                bool crit = static_cast<int>(nextRand() % 100) < critChance;
+
+                if (wc == WeaponClass::MakoStaff) {
+                    int mag = getMagicPower();
+                    int dmg = randRange(std::max(4, mag / 2), mag);
+                    player.atb = std::min(player.maxAtb, player.atb + 22.0f);
+                    pushVfx(VfxKind::Fireball, player.pos + Vec3(0, 1.5f, 0), e->pos + Vec3(0, 1.1f, 0), {0.18f, 0.96f, 0.85f}, 0.35f, 0.7f);
+                    pushSound(SoundCue::IceCast);
+                    damageEnemy(*e, dmg, ElementType::Lightning, 12.0f, crit);
+                } else {
+                    int atk = getAttackPower();
+                    int dmg = randRange(std::max(3, atk / 2), atk);
+                    float stag = (wc == WeaponClass::SwordShield) ? 14.0f : (crit ? 14.0f : 8.5f);
+                    player.atb = std::min(player.maxAtb, player.atb + 18.0f);
+                    Vec3 slashCol = (wc == WeaponClass::Katana) ? Vec3(0.75f, 0.94f, 1.0f)
+                                  : (player.equippedWeapon == ItemId::MakoBusterBlade ? Vec3(0.18f, 0.96f, 0.85f) : Vec3(0.88f, 0.92f, 1.0f));
+                    pushVfx(VfxKind::SlashArc, player.pos + Vec3(0, 1.3f, 0), e->pos + Vec3(0, 1.1f, 0), slashCol, 0.32f, 1.15f);
+                    pushSound(SoundCue::SwordHit);
+                    damageEnemy(*e, dmg, ElementType::Physical, stag, crit);
+                }
             }
         }
         return;
     }
 
-    // 2. RuneScape Skilling ticks (Woodcutting, Mining, Fishing)
     if (player.targetResourceId != -1) {
         ResourceNode* r = findResourceById(player.targetResourceId);
-        if (!r || r->depleted) {
-            player.targetResourceId = -1;
-            player.action = PlayerAction::Idle;
-            return;
-        }
+        if (!r || r->depleted) { player.targetResourceId = -1; player.action = PlayerAction::Idle; return; }
         if (distXZ(player.pos, r->pos) > r->radius + 2.1f) return;
 
-        // Crafting / Cooking stations open hint / auto-trigger message
         if (r->type == ResourceType::CraftingAnvil) {
-            addLog("At Cid's Mako Anvil! Open Craft menu to forge Mako Buster Blade or Aegis Armor.");
-            player.targetResourceId = -1;
-            player.action = PlayerAction::Idle;
-            return;
+            addLog("At Cid's Mako Anvil! Open Craft to forge Mako weapons & armor.");
+            player.targetResourceId = -1; player.action = PlayerAction::Idle; return;
         }
         if (r->type == ResourceType::CookingCampfire) {
-            // Auto-cook 1 fish per tick if player has raw fish!
-            if (countItem(ItemId::RawMakoSalmon) > 0) {
-                craftRecipe(1);
-                return;
-            }
-            if (countItem(ItemId::RawTrout) > 0) {
-                craftRecipe(0);
-                return;
-            }
-            addLog("At the Campfire! Catch Trout or Mako Salmon at the SE River Pier to cook.");
-            player.targetResourceId = -1;
-            player.action = PlayerAction::Idle;
-            return;
+            if (countItem(ItemId::RawMakoSalmon) > 0) { craftRecipe(1); return; }
+            if (countItem(ItemId::RawTrout) > 0) { craftRecipe(0); return; }
+            addLog("At the Campfire! Catch Trout or Mako Salmon at the SE Pier to cook.");
+            player.targetResourceId = -1; player.action = PlayerAction::Idle; return;
         }
 
         SkillId sk = r->requiredSkill();
@@ -1229,29 +1341,23 @@ void GameState::processPlayerTick() {
         if (skLvl < r->requiredLevel()) {
             addLog(std::string("Need ") + player.skills[static_cast<size_t>(sk)].name +
                    " level " + std::to_string(r->requiredLevel()) + " for " + r->label() + "!");
-            player.targetResourceId = -1;
-            player.action = PlayerAction::Idle;
-            return;
+            player.targetResourceId = -1; player.action = PlayerAction::Idle; return;
         }
 
-        // Swing animation & spark feedback every 2 ticks
         if (tickCount % 2 == 0) {
             player.swingTimer = 0.42f;
             r->shakeTimer = 0.3f;
             player.atb = std::min(player.maxAtb, player.atb + 10.0f);
 
             Vec3 sparkCol = {0.95f, 0.80f, 0.35f};
-            if (r->type == ResourceType::MakoCrystalVein || r->type == ResourceType::AetherWillow)
-                sparkCol = {0.18f, 0.98f, 0.84f};
-            else if (sk == SkillId::Fishing)
-                sparkCol = {0.32f, 0.82f, 1.0f};
+            if (r->type == ResourceType::MakoCrystalVein || r->type == ResourceType::AetherWillow) sparkCol = {0.18f, 0.98f, 0.84f};
+            else if (sk == SkillId::Fishing) sparkCol = {0.32f, 0.82f, 1.0f};
             pushVfx(VfxKind::GatherSparks, r->pos + Vec3(0, 1.0f, 0), r->pos + Vec3(0, 1.8f, 0), sparkCol, 0.4f, 0.9f);
 
             if (sk == SkillId::Mining) pushSound(SoundCue::MineHit);
             else if (sk == SkillId::Woodcutting) pushSound(SoundCue::ChopHit);
             else if (sk == SkillId::Fishing) pushSound(SoundCue::FishSplash);
 
-            // Success roll scales with RuneScape skill level
             int chance = std::min(92, 48 + skLvl * 7);
             if (static_cast<int>(nextRand() % 100) < chance) {
                 ItemId reward = ItemId::OakLogs;
@@ -1271,13 +1377,12 @@ void GameState::processPlayerTick() {
                 pushSound(SoundCue::ItemPickup);
                 addLog(std::string("Gathered 1 ") + getItemDef(reward).name + ".");
 
-                // Deplete resource after a few gathers (classic RuneScape resource cycling)
                 if (sk != SkillId::Fishing && (nextRand() % 100) < 35) {
                     r->depleted = true;
                     r->respawnTimer = r->maxRespawn;
                     player.targetResourceId = -1;
                     player.action = PlayerAction::Idle;
-                    addLog(std::string(r->label()) + " depleted. It will regenerate soon.");
+                    addLog(std::string(r->label()) + " depleted. Regenerating...");
                 }
             }
         }
@@ -1287,8 +1392,6 @@ void GameState::processPlayerTick() {
 void GameState::processEnemyTicks() {
     for (auto& e : enemies) {
         if (!e.alive) continue;
-
-        // Burn DoT from Fire Materia
         if (e.burnTimer > 0.0f) {
             e.burnTimer = std::max(0.0f, e.burnTimer - TICK_INTERVAL);
             if (tickCount % 2 == 0) {
@@ -1296,7 +1399,6 @@ void GameState::processEnemyTicks() {
                 if (!e.alive) continue;
             }
         }
-
         if (e.staggered) continue;
 
         float dist = distXZ(e.pos, player.pos);
@@ -1306,11 +1408,10 @@ void GameState::processEnemyTicks() {
             int mitigated = std::max(1, raw - getDefensePower() / 4);
             player.hp = std::max(0, player.hp - mitigated);
             player.hitFlash = 0.25f;
-            player.limit = std::min(100.0f, player.limit + 9.5f); // Taking hits builds FF7 Limit!
+            player.limit = std::min(100.0f, player.limit + 9.5f);
             pushFloating(player.pos + Vec3(0, 2.0f, 0), "-" + std::to_string(mitigated), {1.0f, 0.28f, 0.28f}, false);
             pushSound(SoundCue::EnemyHit);
 
-            // Auto-retaliate like RuneScape
             if (player.autoCombat && player.targetEnemyId == -1) {
                 player.targetEnemyId = e.id;
                 player.weaponDrawn = true;
@@ -1318,7 +1419,6 @@ void GameState::processEnemyTicks() {
             }
 
             if (player.hp <= 0) {
-                // Respawn safely at Aetherbrook Mako Fountain (no harsh item loss)
                 player.hp = player.maxHp;
                 player.mp = player.maxMp;
                 player.pos = {0.0f, WorldTerrain::getHeight(0.0f, 8.5f), 8.5f};
@@ -1326,7 +1426,7 @@ void GameState::processEnemyTicks() {
                 player.targetResourceId = -1;
                 player.hasMoveTarget = false;
                 player.action = PlayerAction::Idle;
-                addLog("You fell in battle! The Lifestream restores you at Aetherbrook Fountain.");
+                addLog("The Lifestream restores you at Aetherbrook Fountain.");
             }
         }
     }
@@ -1334,9 +1434,10 @@ void GameState::processEnemyTicks() {
 
 std::string GameState::serializeSave() const {
     std::ostringstream os;
-    os << "MR1|" << player.pos.x << "," << player.pos.z << "|"
+    os << "MR2|" << player.pos.x << "," << player.pos.z << "|"
        << player.hp << "," << player.mp << "," << player.gil << ","
-       << static_cast<int>(player.equippedWeapon) << "," << static_cast<int>(player.equippedArmor) << "|";
+       << static_cast<int>(player.equippedWeapon) << "," << static_cast<int>(player.equippedArmor) << ","
+       << static_cast<int>(player.combatStyle) << "|";
     for (size_t i = 0; i < SKILL_COUNT; ++i) {
         if (i) os << ",";
         os << player.skills[i].xp;
@@ -1351,11 +1452,18 @@ std::string GameState::serializeSave() const {
         if (i) os << ",";
         os << (quests[i].completed ? 1 : 0) << ":" << quests[i].progress;
     }
+    os << "|" << player.profile.name << "," << player.profile.build << ","
+       << player.profile.hairStyle << "," << player.profile.hairColorIdx << ","
+       << player.profile.skinToneIdx << "," << player.profile.outfitIdx << ","
+       << (player.profile.created ? 1 : 0);
     return os.str();
 }
 
 bool GameState::deserializeSave(const std::string& data) {
-    if (data.rfind("MR1|", 0) != 0) return false;
+    bool isV2 = (data.rfind("MR2|", 0) == 0);
+    bool isV1 = (data.rfind("MR1|", 0) == 0);
+    if (!isV2 && !isV1) return false;
+
     std::vector<std::string> parts;
     std::stringstream ss(data);
     std::string seg;
@@ -1367,16 +1475,17 @@ bool GameState::deserializeSave(const std::string& data) {
         player.pos = {px, WorldTerrain::getHeight(px, pz), pz};
         player.targetPos = player.pos;
     }
-    int hp = 120, mp = 60, gil = 120, wep = 10, arm = 12;
-    if (std::sscanf(parts[2].c_str(), "%d,%d,%d,%d,%d", &hp, &mp, &gil, &wep, &arm) == 5) {
+    int hp = 120, mp = 60, gil = 120, wep = 10, arm = 17, style = 1;
+    int read = std::sscanf(parts[2].c_str(), "%d,%d,%d,%d,%d,%d", &hp, &mp, &gil, &wep, &arm, &style);
+    if (read >= 5) {
         player.hp = std::max(1, hp);
         player.mp = std::max(0, mp);
         player.gil = std::max(0, gil);
         if (wep > 0 && wep < static_cast<int>(ItemId::Count)) player.equippedWeapon = static_cast<ItemId>(wep);
         if (arm > 0 && arm < static_cast<int>(ItemId::Count)) player.equippedArmor = static_cast<ItemId>(arm);
+        if (read >= 6 && style >= 0 && style <= 3) player.combatStyle = static_cast<CombatStyle>(style);
     }
 
-    // Skills
     std::stringstream sks(parts[3]);
     size_t idx = 0;
     while (std::getline(sks, seg, ',') && idx < SKILL_COUNT) {
@@ -1390,7 +1499,6 @@ bool GameState::deserializeSave(const std::string& data) {
     player.maxMp = 55 + player.skills[static_cast<size_t>(SkillId::Magic)].level * 6;
     player.mp = std::min(player.mp, player.maxMp);
 
-    // Inventory
     std::stringstream invs(parts[4]);
     idx = 0;
     while (std::getline(invs, seg, ',') && idx < player.inventory.size()) {
@@ -1402,7 +1510,6 @@ bool GameState::deserializeSave(const std::string& data) {
         ++idx;
     }
 
-    // Quests
     std::stringstream qs(parts[5]);
     idx = 0;
     while (std::getline(qs, seg, ',') && idx < quests.size()) {
@@ -1412,6 +1519,22 @@ bool GameState::deserializeSave(const std::string& data) {
             quests[idx].progress = prog;
         }
         ++idx;
+    }
+
+    if (isV2 && parts.size() >= 7) {
+        std::vector<std::string> prof;
+        std::stringstream ps(parts[6]);
+        while (std::getline(ps, seg, ',')) prof.push_back(seg);
+        if (prof.size() >= 7) {
+            player.profile.name = sanitizeName(prof[0]);
+            player.profile.build = std::atoi(prof[1].c_str());
+            player.profile.hairStyle = std::atoi(prof[2].c_str());
+            player.profile.hairColorIdx = std::atoi(prof[3].c_str());
+            player.profile.skinToneIdx = std::atoi(prof[4].c_str());
+            player.profile.outfitIdx = std::atoi(prof[5].c_str());
+            player.profile.created = (std::atoi(prof[6].c_str()) != 0);
+            inCharacterCreator = !player.profile.created;
+        }
     }
     return true;
 }
@@ -1433,8 +1556,17 @@ std::string GameState::buildStateJson() const {
     Biome b = WorldTerrain::getBiome(player.pos.x, player.pos.z);
 
     os << "{";
+    os << "\"creator\":" << (inCharacterCreator ? "true" : "false") << ",";
     os << "\"biome\":\"" << WorldTerrain::getBiomeName(b) << "\",";
     os << "\"player\":{";
+    os << "\"name\":\"" << jsonEscape(player.profile.name) << "\",";
+    os << "\"build\":" << player.profile.build << ",\"hairStyle\":" << player.profile.hairStyle << ",";
+    os << "\"hairColor\":" << player.profile.hairColorIdx << ",\"skinTone\":" << player.profile.skinToneIdx << ",";
+    os << "\"outfit\":" << player.profile.outfitIdx << ",";
+    os << "\"combatStyle\":" << static_cast<int>(player.combatStyle) << ",";
+    os << "\"combatStyleName\":\"" << getCombatStyleName(player.combatStyle) << "\",";
+    os << "\"combatStyleXp\":\"" << getCombatStyleXpLabel(player.combatStyle) << "\",";
+    os << "\"weaponClass\":" << static_cast<int>(getEquippedWeaponClass()) << ",";
     os << "\"x\":" << player.pos.x << ",\"z\":" << player.pos.z << ",\"yaw\":" << player.yaw << ",";
     os << "\"hp\":" << player.hp << ",\"maxHp\":" << player.maxHp << ",";
     os << "\"mp\":" << player.mp << ",\"maxMp\":" << player.maxMp << ",";
@@ -1450,7 +1582,6 @@ std::string GameState::buildStateJson() const {
     os << "\"nearCampfire\":" << (nearCampfire ? "true" : "false");
     os << "},";
 
-    // Target enemy info (FF7 Remake top-center target HUD)
     const Enemy* tgt = nullptr;
     for (const auto& e : enemies) {
         if (e.id == player.targetEnemyId && e.alive) { tgt = &e; break; }
@@ -1470,7 +1601,6 @@ std::string GameState::buildStateJson() const {
         os << "\"target\":null,";
     }
 
-    // Skills
     os << "\"skills\":[";
     for (size_t i = 0; i < SKILL_COUNT; ++i) {
         if (i) os << ",";
@@ -1482,7 +1612,6 @@ std::string GameState::buildStateJson() const {
     }
     os << "],";
 
-    // Inventory
     os << "\"inventory\":[";
     for (size_t i = 0; i < player.inventory.size(); ++i) {
         if (i) os << ",";
@@ -1495,7 +1624,6 @@ std::string GameState::buildStateJson() const {
     }
     os << "],";
 
-    // Recipes
     os << "\"recipes\":[";
     for (size_t i = 0; i < RECIPES.size(); ++i) {
         if (i) os << ",";
@@ -1513,7 +1641,6 @@ std::string GameState::buildStateJson() const {
     }
     os << "],";
 
-    // Quests
     os << "\"quests\":[";
     for (size_t i = 0; i < quests.size(); ++i) {
         if (i) os << ",";
@@ -1525,11 +1652,9 @@ std::string GameState::buildStateJson() const {
     }
     os << "],";
 
-    // Dialog
     os << "\"dialog\":{\"npc\":\"" << jsonEscape(activeDialogNpc)
        << "\",\"text\":\"" << jsonEscape(activeDialogText) << "\"},";
 
-    // Combat log (last 5)
     os << "\"logs\":[";
     size_t startLog = combatLog.size() > 5 ? combatLog.size() - 5 : 0;
     for (size_t i = startLog; i < combatLog.size(); ++i) {
@@ -1538,7 +1663,6 @@ std::string GameState::buildStateJson() const {
     }
     os << "],";
 
-    // Minimap blips
     os << "\"minimap\":{\"enemies\":[";
     bool first = true;
     for (const auto& e : enemies) {

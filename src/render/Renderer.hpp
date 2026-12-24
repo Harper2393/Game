@@ -6,6 +6,7 @@
 #include "render/Mesh.hpp"
 #include "render/Shader.hpp"
 #include "render/Texture.hpp"
+#include <array>
 #include <vector>
 
 namespace mr {
@@ -23,7 +24,7 @@ struct Camera {
 };
 
 struct ProjectedLabel {
-    Vec2 screenPos; // Pixel coordinates (0..width, 0..height)
+    Vec2 screenPos;
     std::string text;
     Vec3 color;
     float alpha = 1.0f;
@@ -42,7 +43,6 @@ public:
     void updateCamera(const GameState& state, float dt);
     void render(const GameState& state);
 
-    // Camera interaction & raycasting
     void orbitCamera(float deltaYaw, float deltaPitch);
     void zoomCamera(float deltaDist);
     bool screenToWorld(float sx, float sy, Vec3& outWorld) const;
@@ -75,6 +75,8 @@ private:
     int width_ = 1280;
     int height_ = 720;
     Camera cam_;
+    float savedGameDist_ = 8.6f;
+    float savedGamePitch_ = 0.34f;
     Mat4 viewMat_;
     Mat4 projMat_;
     Mat4 vpMat_;
@@ -90,7 +92,7 @@ private:
     Shader blurShader_;
     Shader compositeShader_;
 
-    // Offscreen FBOs (Shadow + Scene + Bloom ping-pong)
+    // Offscreen FBOs
     GLuint shadowFbo_ = 0;
     GLuint shadowTex_ = 0;
     static constexpr int SHADOW_RES = 1024;
@@ -104,19 +106,35 @@ private:
     int bloomH_ = 1;
     bool postProcessReady_ = false;
 
-    // Assets
+    // Assets & Sculpted Meshes
     TextureLibrary textures_;
     Mesh terrainMesh_;
     Mesh waterMesh_;
     Mesh boxMesh_;
     Mesh cylMesh_;
     Mesh coneMesh_;
+    Mesh capsuleMesh_;
     Mesh sphereMesh_;
+    Mesh torusMesh_;
     Mesh crystalMesh_;
     Mesh ringMesh_;
     Mesh slashMesh_;
+
+    // Sculpted FF7 Remake character, gear & nature meshes
+    Mesh torsoMesh_;
+    Mesh headMesh_;
+    Mesh pauldronMesh_;
+    Mesh capeMesh_;
+    std::array<Mesh, 4> hairMeshes_;
     Mesh busterSwordMesh_;
-    Mesh spikyHairMesh_;
+    Mesh katanaMesh_;
+    Mesh knightSwordMesh_;
+    Mesh makoShieldMesh_;
+    Mesh makoStaffMesh_;
+    Mesh treeTrunkMesh_;
+    Mesh treeCanopyMesh_;
+    Mesh boulderMesh_;
+    Mesh lanternMesh_;
     Mesh quadMesh_;
 
     std::vector<ProjectedLabel> projectedFloating_;

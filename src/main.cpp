@@ -245,6 +245,32 @@ void mr_toggle_auto_combat() {
     mr::gApp->state.toggleAutoCombat();
 }
 
+void mr_set_combat_style(int styleIdx) {
+    if (!mr::gApp) return;
+    if (styleIdx < 0 || styleIdx > 3) return;
+    mr::gApp->state.setCombatStyle(static_cast<mr::CombatStyle>(styleIdx));
+}
+
+void mr_preview_character(const char* name, int build, int hairStyle,
+                          int hairColor, int skinTone, int outfit, int weaponIdx) {
+    if (!mr::gApp) return;
+    mr::gApp->state.setCharacterPreview(name ? std::string(name) : "Strife",
+                                        build, hairStyle, hairColor, skinTone, outfit, weaponIdx);
+}
+
+void mr_create_character(const char* name, int build, int hairStyle,
+                         int hairColor, int skinTone, int outfit, int weaponIdx) {
+    if (!mr::gApp) return;
+    mr::gApp->state.finalizeCharacter(name ? std::string(name) : "Strife",
+                                      build, hairStyle, hairColor, skinTone, outfit, weaponIdx);
+}
+
+void mr_open_creator() {
+    if (!mr::gApp) return;
+    mr::gApp->state.inCharacterCreator = true;
+    mr::gApp->state.player.weaponDrawn = true;
+}
+
 void mr_set_viewport(int w, int h) {
     if (!mr::gApp) return;
     w = std::max(1, w);

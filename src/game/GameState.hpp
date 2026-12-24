@@ -31,6 +31,31 @@ struct SkillData {
     int xp = 0;
 };
 
+// Classic RuneScape Combat Training Styles!
+enum class CombatStyle : uint8_t {
+    Accurate = 0,    // Trains Attack XP (+accuracy/crit)
+    Aggressive = 1,  // Trains Strength XP (+max hit)
+    Defensive = 2,   // Trains Defense XP (+damage mitigation)
+    Controlled = 3   // Trains Attack + Strength + Defense evenly (+balanced)
+};
+
+enum class WeaponClass : uint8_t {
+    BusterSword = 0, // Heavy two-handed greatsword (STR / Controlled)
+    Katana = 1,      // Fast curved SOLDIER blade (ATK / High Crit)
+    SwordShield = 2, // Knight blade + glowing Mako shield (DEF / High Stagger)
+    MakoStaff = 3    // Arcane Lifestream staff (MAG / Ranged bolts + ATB)
+};
+
+struct CharacterProfile {
+    std::string name = "Strife";
+    int build = 0;         // 0=Athletic, 1=Lean, 2=Heroic
+    int hairStyle = 0;     // 0=Spiky SOLDIER, 1=Long Swept, 2=Tactical Short, 3=Twin Locks
+    int hairColorIdx = 0;  // 0=Gold, 1=Silver, 2=Raven, 3=Chestnut, 4=Crimson, 5=Mako Cyan
+    int skinToneIdx = 1;   // 0..4 realistic skin tones
+    int outfitIdx = 0;     // 0=SOLDIER Navy, 1=Crimson Guard, 2=Mako Emerald, 3=Obsidian, 4=Aether Ivory
+    bool created = false;
+};
+
 enum class ItemId : uint16_t {
     None = 0,
     OakLogs,
@@ -44,6 +69,11 @@ enum class ItemId : uint16_t {
     CookedMakoSalmon,
     IronBusterSword,
     MakoBusterBlade,
+    SoldierKatana,
+    MakoKatana,
+    CitadelBladeShield,
+    MakoAegisShield,
+    LifestreamStaff,
     SoldierCuirass,
     MakoAegisArmor,
     FireMateria,
@@ -70,8 +100,11 @@ struct ItemDef {
     const char* desc;
     ItemCategory category;
     int valueGil;
-    int power;       // Attack bonus, Defense bonus, or Heal amount
-    int reqLevel;    // Required Attack/Defense/Magic level
+    int power;          // Attack bonus, Defense bonus, or Heal amount
+    int defenseBonus;   // Extra defense (e.g. Sword & Shield)
+    int magicBonus;     // Extra magic (e.g. Mako Staff)
+    WeaponClass weaponClass;
+    int reqLevel;
     Vec3 color;
 };
 
@@ -142,8 +175,8 @@ struct Enemy {
     float attackCooldown = 0.0f;
     float hitFlash = 0.0f;
     float animPhase = 0.0f;
-    float chillTimer = 0.0f;     // Slowed by Blizzard Materia
-    float burnTimer = 0.0f;      // DoT from Fire Materia
+    float chillTimer = 0.0f;
+    float burnTimer = 0.0f;
     float radius = 1.1f;
     bool isBoss = false;
     int xpReward = 45;
@@ -245,8 +278,11 @@ enum class SoundCue : uint8_t {
 };
 
 struct PlayerState {
-    Vec3 pos{0.0f, 0.25f, 8.5f};
-    Vec3 targetPos{0.0f, 0.25f, 8.5f};
+    CharacterProfile profile;
+    CombatStyle combatStyle = CombatStyle::Aggressive;
+
+    Vec3 pos{0.0f, 0.25f, 9.5f};
+    Vec3 targetPos{0.0f, 0.25f, 9.5f};
     bool hasMoveTarget = false;
     float yaw = PI; // Facing north toward Citadel Spire
     float moveSpeed = 6.2f;
@@ -295,7 +331,7 @@ struct CraftRecipe {
     int count2;
     int reqCraftingLevel;
     int xpReward;
-    bool isCooking; // true = requires campfire, false = requires anvil
+    bool isCooking;
 };
 
 class GameState {
@@ -305,6 +341,19 @@ public:
     GameState();
     void reset();
     void update(float dt);
+
+    // Character Creation & Combat Style
+    void setCharacterPreview(const std::string& name, int build, int hairStyle,
+                             int hairColorIdx, int skinToneIdx, int outfitIdx, int starterWeaponIdx);
+    void finalizeCharacter(const std::string& name, int build, int hairStyle,
+                           int hairColorIdx, int skinToneIdx, int outfitIdx, int starterWeaponIdx);
+    void setCombatStyle(CombatStyle style);
+    static const char* getCombatStyleName(CombatStyle style);
+    static const char* getCombatStyleXpLabel(CombatStyle style);
+    static Vec3 getHairColor(int idx);
+    static Vec3 getSkinColor(int idx);
+    static Vec3 getOutfitPrimary(int idx);
+    static Vec3 getOutfitAccent(int idx);
 
     // Input actions
     void setJoystickInput(float jx, float jy, float cameraYaw);
@@ -324,6 +373,7 @@ public:
     static int xpForLevel(int level);
     static int levelForXp(int xp);
 
+    WeaponClass getEquippedWeaponClass() const;
     int getCombatLevel() const;
     int getTotalLevel() const;
     int getAttackPower() const;
@@ -351,6 +401,7 @@ public:
     std::vector<std::string> combatLog;
     std::vector<SoundCue> pendingSounds;
 
+    bool inCharacterCreator = true;
     float worldTime = 0.0f;
     float tickAccumulator = 0.0f;
     uint64_t tickCount = 0;
@@ -373,6 +424,7 @@ private:
     void onGameTick();
     void processPlayerTick();
     void processEnemyTicks();
+    void awardMeleeCombatXp(int xpAmount);
     void damageEnemy(Enemy& e, int baseDmg, ElementType elem, float staggerAdd, bool isCrit, const char* label = nullptr);
     void checkQuestProgress();
     void pushFloating(const Vec3& pos, const std::string& text, const Vec3& color, bool big = false);

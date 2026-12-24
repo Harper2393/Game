@@ -496,17 +496,34 @@ bool Renderer::init(int width, int height) {
     if (!initShaders()) return false;
     textures_.init();
 
-    terrainMesh_     = MeshFactory::createTerrain(120);
+    terrainMesh_     = MeshFactory::createTerrain(128);
     waterMesh_       = MeshFactory::createWaterPlane(36);
     boxMesh_         = MeshFactory::createBox(1.0f, 1.0f, 1.0f);
-    cylMesh_         = MeshFactory::createCylinder(0.5f, 0.5f, 1.0f, 14);
-    coneMesh_        = MeshFactory::createCylinder(0.55f, 0.02f, 1.0f, 12);
-    sphereMesh_      = MeshFactory::createSphere(0.5f, 10, 16);
+    cylMesh_         = MeshFactory::createCylinder(0.5f, 0.5f, 1.0f, 16);
+    coneMesh_        = MeshFactory::createCylinder(0.55f, 0.02f, 1.0f, 16);
+    capsuleMesh_     = MeshFactory::createCapsule(0.42f, 0.50f, 1.0f, 14, 4);
+    sphereMesh_      = MeshFactory::createSphere(0.5f, 14, 20);
+    torusMesh_       = MeshFactory::createTorus(1.0f, 0.11f, 28, 12);
     crystalMesh_     = MeshFactory::createCrystalShard(0.45f, 1.5f);
-    ringMesh_        = MeshFactory::createRing(0.78f, 1.0f, 32);
-    slashMesh_       = MeshFactory::createSlashCrescent(0.55f, 1.85f, 2.35f, 20);
+    ringMesh_        = MeshFactory::createRing(0.78f, 1.0f, 36);
+    slashMesh_       = MeshFactory::createSlashCrescent(0.55f, 1.85f, 2.35f, 24);
+
+    torsoMesh_       = MeshFactory::createSculptedTorso();
+    headMesh_        = MeshFactory::createSculptedHead();
+    pauldronMesh_    = MeshFactory::createSculptedPauldron();
+    capeMesh_        = MeshFactory::createFlowingCape();
+    for (int i = 0; i < 4; ++i) {
+        hairMeshes_[static_cast<size_t>(i)] = MeshFactory::createHairStyle(i);
+    }
     busterSwordMesh_ = MeshFactory::createBusterSword();
-    spikyHairMesh_   = MeshFactory::createSpikyHeroHair();
+    katanaMesh_      = MeshFactory::createKatana();
+    knightSwordMesh_ = MeshFactory::createKnightSword();
+    makoShieldMesh_  = MeshFactory::createMakoShield();
+    makoStaffMesh_   = MeshFactory::createMakoStaff();
+    treeTrunkMesh_   = MeshFactory::createOrganicTreeTrunk();
+    treeCanopyMesh_  = MeshFactory::createOrganicTreeCanopy();
+    boulderMesh_     = MeshFactory::createOrganicBoulder(42u);
+    lanternMesh_     = MeshFactory::createStreetLantern();
     quadMesh_        = MeshFactory::createFullscreenQuad();
 
     initShadowMap();
@@ -631,16 +648,38 @@ void Renderer::destroy() {
 
 void Renderer::orbitCamera(float deltaYaw, float deltaPitch) {
     cam_.yaw += deltaYaw;
-    cam_.pitch = clampf(cam_.pitch + deltaPitch, 0.16f, 1.18f);
+    cam_.pitch = clampf(cam_.pitch + deltaPitch, 0.14f, 1.18f);
+    savedGamePitch_ = cam_.pitch;
 }
 
 void Renderer::zoomCamera(float deltaDist) {
-    cam_.distance = clampf(cam_.distance + deltaDist, 4.5f, 18.0f);
+    cam_.distance = clampf(cam_.distance + deltaDist, 4.2f, 18.0f);
+    savedGameDist_ = cam_.distance;
 }
 
 void Renderer::updateCamera(const GameState& state, float dt) {
+    float aspect = float(width_) / float(std::max(1, height_));
+
+    if (state.inCharacterCreator) {
+        // Cinematic FF7 Remake Character Creator close-up portrait shot!
+        float sideOffset = (aspect > 1.25f) ? 0.92f : 0.0f;
+        Vec3 desiredTarget = state.player.pos + Vec3(sideOffset, 1.15f, 0.0f);
+        cam_.target = lerp(cam_.target, desiredTarget, std::min(1.0f, dt * 7.0f));
+        cam_.distance = lerpf(cam_.distance, 3.95f, std::min(1.0f, dt * 6.5f));
+        cam_.pitch = lerpf(cam_.pitch, 0.14f, std::min(1.0f, dt * 6.5f));
+        cam_.yaw = angleLerp(cam_.yaw, 0.0f, std::min(1.0f, dt * 5.0f));
+        cam_.fovDeg = lerpf(cam_.fovDeg, 45.0f, std::min(1.0f, dt * 6.0f));
+
+        viewMat_ = Mat4::lookAt(cam_.eyePos(), cam_.target, {0, 1, 0});
+        projMat_ = cam_.projMatrix(aspect);
+        vpMat_ = projMat_ * viewMat_;
+        return;
+    }
+
     Vec3 desired = state.player.pos + Vec3(0.0f, 1.45f, 0.0f);
     cam_.target = lerp(cam_.target, desired, std::min(1.0f, dt * 8.5f));
+    cam_.distance = lerpf(cam_.distance, savedGameDist_, std::min(1.0f, dt * 5.0f));
+    cam_.pitch = lerpf(cam_.pitch, savedGamePitch_, std::min(1.0f, dt * 5.0f));
 
     // Subtle dramatic zoom during Limit Break Cross-Slash!
     float targetFov = (state.limitCinematicTimer > 0.0f) ? 42.0f : 52.0f;
@@ -649,7 +688,6 @@ void Renderer::updateCamera(const GameState& state, float dt) {
         cam_.yaw += dt * 0.85f;
     }
 
-    // Apply camera shake offset cleanly when computing viewMat_
     Vec3 shake{0, 0, 0};
     if (state.cameraShake > 0.01f) {
         float s = state.cameraShake * 0.22f;
@@ -660,7 +698,6 @@ void Renderer::updateCamera(const GameState& state, float dt) {
         };
     }
 
-    float aspect = float(width_) / float(std::max(1, height_));
     viewMat_ = Mat4::lookAt(cam_.eyePos() + shake, cam_.target + shake * 0.5f, {0, 1, 0});
     projMat_ = cam_.projMatrix(aspect);
     vpMat_ = projMat_ * viewMat_;
@@ -1010,18 +1047,20 @@ void Renderer::renderCitadelStructures(const GameState& state) {
     drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.72f, 0}) * Mat4::scale({4.3f, 0.18f, 4.3f}), makoGlow);
     drawMesh(cylMesh_, Mat4::translate({0, baseY + 2.6f, 0}) * Mat4::scale({1.7f, 3.8f, 1.7f}), steel);
 
-    // Rotating glowing Mako Core Crystal hovering at top of spire
-    Mat4 coreM = Mat4::translate({0, baseY + 5.0f + std::sin(t * 2.1f) * 0.22f, 0})
+    // Rotating glowing Mako Core Crystal + Twin Midgar Reactor Turbine Rings
+    Mat4 coreM = Mat4::translate({0, baseY + 5.15f + std::sin(t * 2.1f) * 0.22f, 0})
                * Mat4::rotateY(t * 0.9f)
                * Mat4::scale({1.35f, 1.65f, 1.35f});
     drawMesh(crystalMesh_, coreM, makoGlow);
+    drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.3f, 0}) * Mat4::rotateY(t * 0.75f) * Mat4::rotateX(0.35f) * Mat4::scale(1.65f), steel);
+    drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.3f, 0}) * Mat4::rotateY(-t * 1.15f) * Mat4::rotateZ(0.45f) * Mat4::scale(1.22f), makoGlow);
 
-    // 4 Industrial Midgar-style reactor buttress struts around the spire
+    // 4 Industrial Midgar-style curved reactor buttress struts around the spire
     for (int i = 0; i < 4; ++i) {
         float a = float(i) * PI * 0.5f + PI * 0.25f;
         Vec3 pos = {std::cos(a) * 2.0f, baseY + 2.4f, std::sin(a) * 2.0f};
         Mat4 m = Mat4::translate(pos) * Mat4::rotateY(-a) * Mat4::rotateZ(0.22f) * Mat4::scale({0.42f, 4.4f, 0.52f});
-        drawMesh(boxMesh_, m, steel);
+        drawMesh(capsuleMesh_, m, steel);
     }
 
     // 2. CID'S MAKO FORGE (West Town Quarter: -14, -9.5)
@@ -1029,8 +1068,8 @@ void Renderer::renderCitadelStructures(const GameState& state) {
     drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 1.2f, -9.5f}) * Mat4::scale({6.2f, 2.4f, 5.2f}), stone);
     drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 3.4f, -9.5f}) * Mat4::scale({6.5f, 2.1f, 5.5f}), timber);
     drawMesh(coneMesh_, Mat4::translate({-14.0f, fy + 5.7f, -9.5f}) * Mat4::rotateY(PI * 0.25f) * Mat4::scale({7.6f, 2.8f, 6.8f}), roof);
-    // Reactor pipes & framed glowing forge hearth recessed into front wall
     drawMesh(cylMesh_, Mat4::translate({-11.2f, fy + 3.8f, -7.8f}) * Mat4::scale({0.85f, 5.6f, 0.85f}), steel);
+    drawMesh(torusMesh_, Mat4::translate({-11.2f, fy + 5.8f, -7.8f}) * Mat4::scale({0.52f, 0.52f, 0.52f}), steel);
     drawMesh(boxMesh_, Mat4::translate({-13.2f, fy + 1.05f, -6.88f}) * Mat4::scale({1.85f, 1.55f, 0.28f}), steel);
     MaterialParams furnaceGlow{MaterialTex::MakoCrystal, {1.0f, 0.44f, 0.12f}, {1.5f, 0.52f, 0.12f}, 0.0f, 0.4f, 1.0f, 0.4f, 0.0f};
     drawMesh(boxMesh_, Mat4::translate({-13.2f, fy + 0.95f, -6.80f}) * Mat4::scale({1.35f, 1.15f, 0.22f}), furnaceGlow);
@@ -1042,18 +1081,20 @@ void Renderer::renderCitadelStructures(const GameState& state) {
     drawMesh(coneMesh_, Mat4::translate({14.0f, wy + 9.4f, -9.5f}) * Mat4::scale({5.4f, 3.2f, 5.4f}), roof);
     drawMesh(sphereMesh_, Mat4::translate({14.0f, wy + 8.1f, -7.2f}) * Mat4::scale(0.85f), makoGlow);
 
-    // 4. MAKO STREET LANTERNS lining the plaza & roads
+    // 4. ORNATE MIDGAR-VICTORIAN MAKO STREET LANTERNS
     const Vec2 lanterns[] = {
         {-5.2f, 6.5f}, {5.2f, 6.5f}, {-5.2f, -6.5f}, {5.2f, -6.5f},
         {-11.5f, 2.5f}, {11.5f, 2.5f}, {-3.8f, -18.0f}, {3.8f, -18.0f}
     };
     for (auto l : lanterns) {
         float ly = WorldTerrain::getHeight(l.x, l.y);
-        drawMesh(cylMesh_, Mat4::translate({l.x, ly + 1.7f, l.y}) * Mat4::scale({0.18f, 3.4f, 0.18f}), steel);
-        drawMesh(boxMesh_, Mat4::translate({l.x, ly + 3.5f, l.y}) * Mat4::scale({0.42f, 0.55f, 0.42f}), makoGlow);
+        float faceIn = std::atan2(-l.x, -l.y) - PI * 0.5f;
+        Mat4 lm = Mat4::translate({l.x, ly, l.y}) * Mat4::rotateY(faceIn);
+        drawMesh(lanternMesh_, lm, steel);
+        drawMesh(sphereMesh_, lm * Mat4::translate({0.52f, 3.25f, 0.0f}) * Mat4::scale(0.36f), makoGlow);
     }
 
-    // 5. LUMINOUS RIVER WOODEN FISHING PIER (x: 15..26, z: 19.5)
+    // 5. LUMINOUS RIVER WOODEN FISHING PIER
     MaterialParams woodPlank{MaterialTex::OrganicBark, {0.48f, 0.34f, 0.22f}, {0,0,0}, 0.05f, 0.85f, 2.0f, 0.9f, 0.08f};
     float pierY = WorldTerrain::WATER_LEVEL + 0.38f;
     drawMesh(boxMesh_, Mat4::translate({20.5f, pierY, 19.5f}) * Mat4::scale({12.0f, 0.25f, 4.2f}), woodPlank);
@@ -1061,9 +1102,9 @@ void Renderer::renderCitadelStructures(const GameState& state) {
         drawMesh(cylMesh_, Mat4::translate({px, pierY - 0.7f, 17.6f}) * Mat4::scale({0.32f, 2.1f, 0.32f}), woodPlank);
         drawMesh(cylMesh_, Mat4::translate({px, pierY - 0.7f, 21.4f}) * Mat4::scale({0.32f, 2.1f, 0.32f}), woodPlank);
     }
-    // Lantern at tip of pier
-    drawMesh(cylMesh_, Mat4::translate({26.0f, pierY + 1.4f, 17.6f}) * Mat4::scale({0.16f, 2.8f, 0.16f}), steel);
-    drawMesh(boxMesh_, Mat4::translate({26.0f, pierY + 2.85f, 17.6f}) * Mat4::scale({0.36f, 0.45f, 0.36f}), makoGlow);
+    Mat4 pierLamp = Mat4::translate({26.0f, pierY, 17.6f});
+    drawMesh(lanternMesh_, pierLamp * Mat4::scale(0.85f), steel);
+    drawMesh(sphereMesh_, pierLamp * Mat4::translate({0.44f, 2.75f, 0.0f}) * Mat4::scale(0.32f), makoGlow);
 }
 
 void Renderer::renderAncientRuins(const GameState& state) {
@@ -1071,36 +1112,34 @@ void Renderer::renderAncientRuins(const GameState& state) {
     MaterialParams ruinStone{MaterialTex::CobbleStone, {0.42f, 0.50f, 0.56f}, {0,0,0}, 0.18f, 0.76f, 2.0f, 1.0f, 0.18f};
     MaterialParams runeGlow{MaterialTex::MakoCrystal, {0.18f, 0.98f, 0.82f}, {0.22f, 1.15f, 0.96f}, 0.2f, 0.2f, 1.0f, 0.5f, 0.4f};
 
-    // Ring of 8 Ancient Monolithic Tech Pillars around Boss Arena
     for (int i = 0; i < 8; ++i) {
         float a = float(i) / 8.0f * TWO_PI;
         float px = std::cos(a) * 13.5f;
         float pz = -44.0f + std::sin(a) * 13.5f;
         float h = (i % 2 == 0) ? 7.2f : 4.8f;
         float py = WorldTerrain::getHeight(px, pz);
-        drawMesh(boxMesh_, Mat4::translate({px, py + h * 0.5f, pz}) * Mat4::rotateY(-a) * Mat4::scale({1.4f, h, 1.4f}), ruinStone);
+        drawMesh(cylMesh_, Mat4::translate({px, py + h * 0.5f, pz}) * Mat4::scale({1.45f, h, 1.45f}), ruinStone);
         if (i % 2 == 0) {
-            drawMesh(boxMesh_, Mat4::translate({px, py + h * 0.65f, pz}) * Mat4::rotateY(-a) * Mat4::scale({1.46f, 0.35f, 1.46f}), runeGlow);
+            drawMesh(torusMesh_, Mat4::translate({px, py + h * 0.68f, pz}) * Mat4::scale({0.85f, 0.85f, 0.85f}), runeGlow);
         }
     }
-    // Glowing Ancient Rune Ring on Boss Arena floor
     drawMesh(ringMesh_, Mat4::translate({0.0f, ry + 0.08f, -44.0f}) * Mat4::rotateY(state.worldTime * 0.2f) * Mat4::scale({8.5f, 1.0f, 8.5f}), runeGlow);
 }
 
 // ============================================================================
-// RuneScape Skilling Nodes (Trees, Ore Veins, Mako Crystals, Anvil, Campfire)
+// RuneScape Skilling Nodes (Organic Billowing Trees, Craggy Ore Boulders, etc.)
 // ============================================================================
 
 void Renderer::renderResourceNodes(const GameState& state) {
     float t = state.worldTime;
 
-    MaterialParams bark{MaterialTex::OrganicBark, {0.45f, 0.30f, 0.20f}, {0,0,0}, 0.04f, 0.88f, 1.5f, 0.9f, 0.08f};
-    MaterialParams oakLeaf{MaterialTex::TerrainDetail, {0.16f, 0.42f, 0.20f}, {0,0,0}, 0.02f, 0.80f, 2.0f, 0.6f, 0.14f};
-    MaterialParams willowLeaf{MaterialTex::MakoCrystal, {0.18f, 0.72f, 0.62f}, {0.06f, 0.35f, 0.30f}, 0.1f, 0.5f, 1.5f, 0.5f, 0.30f};
-    MaterialParams rock{MaterialTex::CobbleStone, {0.46f, 0.48f, 0.52f}, {0,0,0}, 0.22f, 0.75f, 1.5f, 1.0f, 0.12f};
-    MaterialParams ironOre{MaterialTex::ReactorSteel, {0.68f, 0.54f, 0.44f}, {0,0,0}, 0.78f, 0.35f, 1.0f, 0.8f, 0.2f};
-    MaterialParams mithrilOre{MaterialTex::ReactorSteel, {0.38f, 0.62f, 0.96f}, {0.05f, 0.14f, 0.32f}, 0.88f, 0.25f, 1.0f, 0.8f, 0.3f};
-    MaterialParams makoOre{MaterialTex::MakoCrystal, {0.22f, 1.0f, 0.86f}, {0.25f, 1.25f, 1.05f}, 0.25f, 0.18f, 1.0f, 0.7f, 0.45f};
+    MaterialParams bark{MaterialTex::OrganicBark, {0.46f, 0.32f, 0.22f}, {0,0,0}, 0.04f, 0.88f, 1.5f, 0.95f, 0.08f};
+    MaterialParams oakLeaf{MaterialTex::TerrainDetail, {0.18f, 0.45f, 0.22f}, {0,0,0}, 0.02f, 0.78f, 2.5f, 0.75f, 0.16f};
+    MaterialParams willowLeaf{MaterialTex::MakoCrystal, {0.18f, 0.74f, 0.64f}, {0.06f, 0.34f, 0.30f}, 0.1f, 0.48f, 1.8f, 0.6f, 0.32f};
+    MaterialParams rock{MaterialTex::CobbleStone, {0.46f, 0.49f, 0.54f}, {0,0,0}, 0.22f, 0.76f, 1.6f, 1.0f, 0.14f};
+    MaterialParams ironOre{MaterialTex::ReactorSteel, {0.68f, 0.54f, 0.44f}, {0,0,0}, 0.82f, 0.32f, 1.0f, 0.85f, 0.22f};
+    MaterialParams mithrilOre{MaterialTex::ReactorSteel, {0.38f, 0.62f, 0.96f}, {0.05f, 0.14f, 0.32f}, 0.90f, 0.24f, 1.0f, 0.85f, 0.32f};
+    MaterialParams makoOre{MaterialTex::MakoCrystal, {0.22f, 1.0f, 0.86f}, {0.26f, 1.28f, 1.08f}, 0.25f, 0.18f, 1.0f, 0.75f, 0.48f};
     MaterialParams steel{MaterialTex::ReactorSteel, {0.48f, 0.52f, 0.58f}, {0,0,0}, 0.85f, 0.32f, 1.0f, 0.9f, 0.25f};
 
     for (const auto& r : state.resources) {
@@ -1109,18 +1148,15 @@ void Renderer::renderResourceNodes(const GameState& state) {
 
         if (r.type == ResourceType::OakTree || r.type == ResourceType::AetherWillow) {
             if (r.depleted) {
-                // Chopped tree stump!
-                drawMesh(cylMesh_, base * Mat4::translate({0, 0.35f, 0}) * Mat4::scale({0.7f, 0.7f, 0.7f}), bark);
+                drawMesh(cylMesh_, base * Mat4::translate({0, 0.35f, 0}) * Mat4::scale({0.75f, 0.7f, 0.75f}), bark);
             } else {
                 const auto& canopyMat = (r.type == ResourceType::AetherWillow) ? willowLeaf : oakLeaf;
-                drawMesh(cylMesh_, base * Mat4::translate({0, 1.85f, 0}) * Mat4::scale({0.46f, 3.7f, 0.46f}), bark);
-                drawMesh(coneMesh_, base * Mat4::translate({0, 4.15f, 0}) * Mat4::scale({2.45f, 2.3f, 2.45f}), canopyMat);
-                drawMesh(coneMesh_, base * Mat4::translate({0, 5.45f, 0}) * Mat4::scale({1.90f, 2.0f, 1.90f}), canopyMat);
-                drawMesh(coneMesh_, base * Mat4::translate({0, 6.55f, 0}) * Mat4::scale({1.20f, 1.5f, 1.20f}), canopyMat);
+                float wind = std::sin(t * 1.4f + r.pos.x * 0.3f) * 0.025f;
+                drawMesh(treeTrunkMesh_, base, bark);
+                drawMesh(treeCanopyMesh_, base * Mat4::rotateZ(wind), canopyMat);
             }
         } else if (r.type == ResourceType::IronVein || r.type == ResourceType::MithrilVein || r.type == ResourceType::MakoCrystalVein) {
-            // Base boulder
-            drawMesh(sphereMesh_, base * Mat4::translate({0, 0.55f, 0}) * Mat4::scale({2.3f, 1.5f, 2.1f}), rock);
+            drawMesh(boulderMesh_, base * Mat4::scale(1.1f), rock);
             if (!r.depleted) {
                 const auto& veinMat = (r.type == ResourceType::MakoCrystalVein) ? makoOre
                                     : (r.type == ResourceType::MithrilVein ? mithrilOre : ironOre);
@@ -1129,23 +1165,21 @@ void Renderer::renderResourceNodes(const GameState& state) {
                 drawMesh(crystalMesh_, base * Mat4::translate({0.05f, 0.55f, -0.5f}) * Mat4::rotateX(-0.35f) * Mat4::scale(0.75f), veinMat);
             }
         } else if (r.type == ResourceType::FishingTrout || r.type == ResourceType::FishingMakoSalmon) {
-            // Rippling luminous fishing ring in the river
             float pulse = 0.85f + 0.25f * std::sin(t * 3.0f + float(r.id));
             MaterialParams fishMat = (r.type == ResourceType::FishingMakoSalmon) ? makoOre
                 : MaterialParams{MaterialTex::White, {0.45f, 0.88f, 1.0f}, {0.18f, 0.55f, 0.85f}, 0.1f, 0.2f, 1.0f, 0.0f, 0.0f};
             drawMesh(ringMesh_, Mat4::translate(r.pos + Vec3(0, 0.06f, 0)) * Mat4::scale({1.35f * pulse, 1.0f, 1.35f * pulse}), fishMat);
         } else if (r.type == ResourceType::CraftingAnvil) {
-            drawMesh(boxMesh_, base * Mat4::translate({0, 0.35f, 0}) * Mat4::scale({0.95f, 0.7f, 0.65f}), steel);
-            drawMesh(boxMesh_, base * Mat4::translate({0, 0.82f, 0}) * Mat4::scale({1.45f, 0.35f, 0.58f}), steel);
+            drawMesh(cylMesh_, base * Mat4::translate({0, 0.35f, 0}) * Mat4::scale({0.85f, 0.7f, 0.62f}), steel);
+            drawMesh(boxMesh_, base * Mat4::translate({0, 0.82f, 0}) * Mat4::scale({1.45f, 0.32f, 0.54f}), steel);
             drawMesh(crystalMesh_, base * Mat4::translate({0.55f, 0.95f, 0}) * Mat4::scale(0.32f), makoOre);
         } else if (r.type == ResourceType::CookingCampfire) {
-            // Stone ring + firewood + flickering flame crystals
             for (int i = 0; i < 6; ++i) {
                 float a = float(i) / 6.0f * TWO_PI;
-                drawMesh(sphereMesh_, base * Mat4::translate({std::cos(a) * 0.75f, 0.18f, std::sin(a) * 0.75f}) * Mat4::scale({0.45f, 0.32f, 0.45f}), rock);
+                drawMesh(boulderMesh_, base * Mat4::translate({std::cos(a) * 0.75f, 0.08f, std::sin(a) * 0.75f}) * Mat4::scale(0.24f), rock);
             }
-            drawMesh(cylMesh_, base * Mat4::translate({0, 0.22f, 0}) * Mat4::rotateZ(1.3f) * Mat4::scale({0.18f, 1.1f, 0.18f}), bark);
-            drawMesh(cylMesh_, base * Mat4::translate({0, 0.22f, 0}) * Mat4::rotateX(1.3f) * Mat4::scale({0.18f, 1.1f, 0.18f}), bark);
+            drawMesh(capsuleMesh_, base * Mat4::translate({0, 0.22f, 0}) * Mat4::rotateZ(1.3f) * Mat4::scale({0.24f, 1.0f, 0.24f}), bark);
+            drawMesh(capsuleMesh_, base * Mat4::translate({0, 0.22f, 0}) * Mat4::rotateX(1.3f) * Mat4::scale({0.24f, 1.0f, 0.24f}), bark);
             float fScale = 0.85f + 0.22f * std::sin(t * 14.0f);
             MaterialParams flame{MaterialTex::White, {1.0f, 0.65f, 0.15f}, {1.8f, 0.85f, 0.18f}, 0.0f, 0.3f, 1.0f, 0.0f, 0.0f};
             drawMesh(crystalMesh_, base * Mat4::translate({0, 0.22f, 0}) * Mat4::rotateY(t * 3.0f) * Mat4::scale({0.55f, 0.95f * fScale, 0.55f}), flame);
@@ -1154,16 +1188,16 @@ void Renderer::renderResourceNodes(const GameState& state) {
 }
 
 // ============================================================================
-// Realistic Proportioned FF7 Remake Hero (SOLDIER Mako Knight + Buster Sword)
+// Sculpted FF7 Remake Customizable Hero (Anatomical Capsules, Cape, 4 Hairs, 4 Weapons)
 // ============================================================================
 
 void Renderer::renderPlayer(const GameState& state) {
     const auto& p = state.player;
-    bool isMoving = (p.action == PlayerAction::Moving) ||
-                    (p.action == PlayerAction::Combat && p.swingTimer <= 0.0f && p.animPhase > 0.0f);
+    const auto& prof = p.profile;
+
     float runAmp = (p.action == PlayerAction::Moving) ? 0.62f : 0.0f;
     float legSwing = std::sin(p.animPhase) * runAmp;
-    float bob = std::fabs(std::cos(p.animPhase)) * (runAmp * 0.08f) + std::sin(state.worldTime * 2.5f) * 0.015f;
+    float bob = std::fabs(std::cos(p.animPhase)) * (runAmp * 0.07f) + std::sin(state.worldTime * 2.5f) * 0.015f;
 
     float swingAngle = 0.0f;
     if (p.swingTimer > 0.0f) {
@@ -1171,107 +1205,146 @@ void Renderer::renderPlayer(const GameState& state) {
         swingAngle = std::sin(k * PI) * 2.25f;
     }
 
+    // Anatomical build scaling: 0=Athletic, 1=Lean, 2=Heroic
+    float widthScale = (prof.build == 1) ? 0.88f : (prof.build == 2 ? 1.12f : 1.0f);
+    float heightScale = (prof.build == 1) ? 0.97f : (prof.build == 2 ? 1.06f : 1.0f);
+
     Vec3 flashAdd = p.hitFlash > 0.0f ? Vec3(1.1f, 0.25f, 0.25f) : Vec3(0, 0, 0);
     bool hasMakoArmor = (p.equippedArmor == ItemId::MakoAegisArmor);
-    bool hasMakoSword = (p.equippedWeapon == ItemId::MakoBusterBlade);
+    bool hasMakoWeapon = (p.equippedWeapon == ItemId::MakoBusterBlade ||
+                          p.equippedWeapon == ItemId::MakoKatana ||
+                          p.equippedWeapon == ItemId::MakoAegisShield ||
+                          p.equippedWeapon == ItemId::LifestreamStaff);
 
-    MaterialParams skin{MaterialTex::White, {0.90f, 0.74f, 0.63f}, flashAdd, 0.02f, 0.62f, 1.0f, 0.0f, 0.22f};
-    MaterialParams tunic{MaterialTex::TimberPlaster, hasMakoArmor ? Vec3(0.14f, 0.38f, 0.48f) : Vec3(0.14f, 0.18f, 0.28f),
-                         flashAdd, 0.22f, 0.58f, 1.0f, 0.5f, 0.30f};
-    MaterialParams pants{MaterialTex::White, {0.11f, 0.13f, 0.18f}, flashAdd, 0.10f, 0.74f, 1.0f, 0.0f, 0.22f};
-    MaterialParams armor{MaterialTex::ReactorSteel, hasMakoArmor ? Vec3(0.32f, 0.82f, 0.92f) : Vec3(0.55f, 0.60f, 0.68f),
-                         hasMakoArmor ? Vec3(0.06f, 0.35f, 0.40f) + flashAdd : flashAdd, 0.88f, 0.26f, 1.0f, 0.9f, 0.38f};
-    MaterialParams leather{MaterialTex::OrganicBark, {0.22f, 0.15f, 0.11f}, flashAdd, 0.08f, 0.65f, 1.0f, 0.5f, 0.15f};
-    MaterialParams hair{MaterialTex::White, {0.96f, 0.84f, 0.38f}, flashAdd, 0.12f, 0.46f, 1.0f, 0.0f, 0.32f};
+    Vec3 skinCol = GameState::getSkinColor(prof.skinToneIdx);
+    Vec3 hairCol = GameState::getHairColor(prof.hairColorIdx);
+    Vec3 outfitPrimary = hasMakoArmor ? lerp(GameState::getOutfitPrimary(prof.outfitIdx), Vec3(0.14f, 0.42f, 0.52f), 0.55f)
+                                      : GameState::getOutfitPrimary(prof.outfitIdx);
+    Vec3 outfitAccent = GameState::getOutfitAccent(prof.outfitIdx);
+
+    MaterialParams skin{MaterialTex::White, skinCol, flashAdd, 0.02f, 0.56f, 1.0f, 0.0f, 0.30f};
+    MaterialParams tunic{MaterialTex::TerrainDetail, outfitPrimary, flashAdd, 0.18f, 0.54f, 2.0f, 0.35f, 0.44f};
+    MaterialParams capeMat{MaterialTex::TerrainDetail, outfitPrimary * 0.85f, outfitAccent * 0.08f + flashAdd, 0.10f, 0.62f, 1.5f, 0.25f, 0.50f};
+    MaterialParams pants{MaterialTex::TerrainDetail, outfitPrimary * 0.52f + Vec3(0.05f), flashAdd, 0.08f, 0.68f, 1.5f, 0.25f, 0.30f};
+    MaterialParams armor{MaterialTex::ReactorSteel, hasMakoArmor ? lerp(Vec3(0.55f, 0.78f, 0.90f), outfitAccent, 0.4f) : Vec3(0.62f, 0.67f, 0.74f),
+                         hasMakoArmor ? outfitAccent * 0.32f + flashAdd : flashAdd, 0.90f, 0.24f, 1.2f, 0.85f, 0.55f};
+    MaterialParams leather{MaterialTex::OrganicBark, {0.22f, 0.15f, 0.12f}, flashAdd, 0.10f, 0.58f, 1.2f, 0.45f, 0.22f};
+    MaterialParams hair{MaterialTex::White, hairCol, flashAdd, 0.16f, 0.42f, 1.0f, 0.0f, 0.48f};
     MaterialParams bladeMat{MaterialTex::ReactorSteel, {1.0f, 1.0f, 1.0f},
-                            hasMakoSword ? Vec3(0.12f, 0.82f, 0.74f) : Vec3(0.03f, 0.10f, 0.14f), 0.92f, 0.22f, 1.0f, 0.7f, 0.42f};
+                            hasMakoWeapon ? Vec3(0.14f, 0.85f, 0.78f) : Vec3(0.04f, 0.12f, 0.16f), 0.94f, 0.20f, 1.0f, 0.65f, 0.55f};
 
-    Mat4 root = Mat4::translate(p.pos + Vec3(0.0f, bob, 0.0f)) * Mat4::rotateY(p.yaw);
+    Mat4 root = Mat4::translate(p.pos + Vec3(0.0f, bob, 0.0f)) * Mat4::rotateY(p.yaw) * Mat4::scale({1.0f, heightScale, 1.0f});
 
-    // Legs (realistic 0.92m leg length)
-    Mat4 lLeg = root * Mat4::translate({-0.13f, 0.88f, 0.0f}) * Mat4::rotateX(legSwing);
-    drawMesh(boxMesh_, lLeg * Mat4::translate({0, -0.22f, 0}) * Mat4::scale({0.16f, 0.44f, 0.18f}), pants);
-    drawMesh(boxMesh_, lLeg * Mat4::translate({0, -0.62f, 0.02f}) * Mat4::scale({0.15f, 0.42f, 0.17f}), leather);
-    drawMesh(boxMesh_, lLeg * Mat4::translate({0, -0.83f, 0.06f}) * Mat4::scale({0.16f, 0.12f, 0.26f}), armor);
+    // Smooth Anatomical Legs (Tapered Thighs + Kneeguards + Sculpted Boots)
+    float hipX = 0.112f * widthScale;
+    Mat4 lLeg = root * Mat4::translate({-hipX, 0.92f, 0.0f}) * Mat4::rotateX(legSwing);
+    drawMesh(capsuleMesh_, lLeg * Mat4::translate({0, -0.22f, 0}) * Mat4::scale({0.19f * widthScale, 0.52f, 0.20f}), pants);
+    drawMesh(sphereMesh_,  lLeg * Mat4::translate({0, -0.47f, 0.04f}) * Mat4::scale({0.14f, 0.13f, 0.14f}), armor);
+    drawMesh(capsuleMesh_, lLeg * Mat4::translate({0, -0.68f, 0.01f}) * Mat4::scale({0.15f, 0.46f, 0.16f}), leather);
+    drawMesh(capsuleMesh_, lLeg * Mat4::translate({0, -0.87f, 0.06f}) * Mat4::rotateX(1.57f) * Mat4::scale({0.14f, 0.26f, 0.11f}), armor);
 
-    Mat4 rLeg = root * Mat4::translate({0.13f, 0.88f, 0.0f}) * Mat4::rotateX(-legSwing);
-    drawMesh(boxMesh_, rLeg * Mat4::translate({0, -0.22f, 0}) * Mat4::scale({0.16f, 0.44f, 0.18f}), pants);
-    drawMesh(boxMesh_, rLeg * Mat4::translate({0, -0.62f, 0.02f}) * Mat4::scale({0.15f, 0.42f, 0.17f}), leather);
-    drawMesh(boxMesh_, rLeg * Mat4::translate({0, -0.83f, 0.06f}) * Mat4::scale({0.16f, 0.12f, 0.26f}), armor);
+    Mat4 rLeg = root * Mat4::translate({hipX, 0.92f, 0.0f}) * Mat4::rotateX(-legSwing);
+    drawMesh(capsuleMesh_, rLeg * Mat4::translate({0, -0.22f, 0}) * Mat4::scale({0.19f * widthScale, 0.52f, 0.20f}), pants);
+    drawMesh(sphereMesh_,  rLeg * Mat4::translate({0, -0.47f, 0.04f}) * Mat4::scale({0.14f, 0.13f, 0.14f}), armor);
+    drawMesh(capsuleMesh_, rLeg * Mat4::translate({0, -0.68f, 0.01f}) * Mat4::scale({0.15f, 0.46f, 0.16f}), leather);
+    drawMesh(capsuleMesh_, rLeg * Mat4::translate({0, -0.87f, 0.06f}) * Mat4::rotateX(1.57f) * Mat4::scale({0.14f, 0.26f, 0.11f}), armor);
 
-    // Pelvis + SOLDIER utility belt + Athletic Torso
-    drawMesh(boxMesh_, root * Mat4::translate({0, 0.92f, 0}) * Mat4::scale({0.38f, 0.16f, 0.24f}), leather);
-    Mat4 torso = root * Mat4::translate({0, 1.24f, 0}) * Mat4::rotateY(swingAngle * 0.25f);
-    drawMesh(boxMesh_, torso * Mat4::scale({0.44f, 0.54f, 0.25f}), tunic);
-    // Strapped SOLDIER harness + glowing chest emblem
-    drawMesh(boxMesh_, torso * Mat4::translate({0, 0.02f, 0.135f}) * Mat4::rotateZ(0.65f) * Mat4::scale({0.09f, 0.56f, 0.03f}), leather);
-    drawMesh(boxMesh_, torso * Mat4::translate({0, 0.02f, 0.135f}) * Mat4::rotateZ(-0.65f) * Mat4::scale({0.09f, 0.56f, 0.03f}), leather);
+    // Sculpted Pelvis + V-Tapered SOLDIER Torso + Utility Belt + Flowing Cape
+    drawMesh(sphereMesh_, root * Mat4::translate({0, 0.92f, 0}) * Mat4::scale({0.36f * widthScale, 0.24f, 0.24f}), pants);
+    Mat4 torso = root * Mat4::translate({0, 1.22f, 0}) * Mat4::rotateY(swingAngle * 0.25f);
+    drawMesh(torsoMesh_, torso * Mat4::scale({widthScale, 1.0f, 1.0f}), tunic);
+    drawMesh(torusMesh_, torso * Mat4::translate({0, -0.22f, 0}) * Mat4::scale({0.185f * widthScale, 0.25f, 0.13f}), leather);
+    // Glowing SOLDIER belt buckle accent
+    drawMesh(sphereMesh_, torso * Mat4::translate({0, -0.22f, 0.135f}) * Mat4::scale({0.09f, 0.08f, 0.05f}),
+             MaterialParams{MaterialTex::MakoCrystal, outfitAccent, outfitAccent * 0.6f, 0.4f, 0.2f, 1.0f, 0.2f, 0.4f});
 
-    // Iconic FF7 Asymmetric Riveted Metallic Left Pauldron!
-    drawMesh(boxMesh_, torso * Mat4::translate({-0.30f, 0.24f, 0.0f}) * Mat4::rotateZ(0.28f) * Mat4::scale({0.25f, 0.18f, 0.28f}), armor);
+    // Flowing animated SOLDIER cape!
+    float capeBillow = 0.08f + runAmp * 0.36f + std::sin(state.worldTime * 3.1f) * 0.05f;
+    drawMesh(capeMesh_, torso * Mat4::rotateX(capeBillow) * Mat4::scale({widthScale, 1.0f, 1.0f}), capeMat);
 
-    // Neck + Realistic Head + Sculpted Spiky FF7 Hero Hair
-    Mat4 head = torso * Mat4::translate({0, 0.41f, 0.01f});
-    drawMesh(cylMesh_, torso * Mat4::translate({0, 0.30f, 0}) * Mat4::scale({0.11f, 0.12f, 0.11f}), skin);
-    drawMesh(sphereMesh_, head * Mat4::scale({0.23f, 0.27f, 0.24f}), skin);
-    drawMesh(spikyHairMesh_, head * Mat4::translate({0, 0.02f, 0.0f}), hair);
+    // Iconic FF7 Curved Metallic Left Shoulder Pauldron!
+    drawMesh(pauldronMesh_, torso * Mat4::translate({-0.27f * widthScale, 0.22f, 0.0f}) * Mat4::rotateZ(0.32f), armor);
 
-    // Left Arm
-    Mat4 lArm = torso * Mat4::translate({-0.29f, 0.18f, 0}) * Mat4::rotateX(-legSwing * 0.7f - (p.castTimer > 0 ? 1.1f : 0.0f));
-    drawMesh(boxMesh_, lArm * Mat4::translate({0, -0.17f, 0}) * Mat4::scale({0.12f, 0.32f, 0.12f}), skin);
-    drawMesh(boxMesh_, lArm * Mat4::translate({0, -0.42f, 0.02f}) * Mat4::scale({0.13f, 0.28f, 0.13f}), armor);
+    // Neck + Sculpted Anime-Realistic Head (with Mako eyes!) + User's Chosen Hair Style!
+    Mat4 head = torso * Mat4::translate({0, 0.42f, 0.01f});
+    drawMesh(capsuleMesh_, torso * Mat4::translate({0, 0.31f, 0}) * Mat4::scale({0.11f, 0.15f, 0.11f}), skin);
+    drawMesh(headMesh_, head, skin);
+    int hIdx = std::max(0, std::min(3, prof.hairStyle));
+    drawMesh(hairMeshes_[static_cast<size_t>(hIdx)], head, hair);
 
-    // Right Arm + Buster Sword!
+    // Smooth Anatomical Left Arm + Armored Gauntlet (+ Mako Shield if SwordShield!)
+    WeaponClass wc = state.getEquippedWeaponClass();
+    float lArmPitch = -legSwing * 0.7f - (p.castTimer > 0 ? 1.1f : 0.0f);
+    if (wc == WeaponClass::SwordShield && (p.weaponDrawn || state.inCharacterCreator)) {
+        lArmPitch = -0.65f;
+    }
+    Mat4 lArm = torso * Mat4::translate({-0.27f * widthScale, 0.20f, 0}) * Mat4::rotateX(lArmPitch);
+    drawMesh(capsuleMesh_, lArm * Mat4::translate({0, -0.15f, 0}) * Mat4::scale({0.135f, 0.34f, 0.135f}), skin);
+    drawMesh(capsuleMesh_, lArm * Mat4::translate({0, -0.40f, 0.02f}) * Mat4::scale({0.14f, 0.30f, 0.14f}), armor);
+    if (wc == WeaponClass::SwordShield) {
+        Mat4 shieldM = lArm * Mat4::translate({-0.11f, -0.38f, 0.10f}) * Mat4::rotateY(-0.55f);
+        drawMesh(makoShieldMesh_, shieldM, bladeMat);
+    }
+
+    // Smooth Anatomical Right Arm + Equipped Weapon Class!
     float rArmPitch = legSwing * 0.7f;
-    if (p.weaponDrawn || p.swingTimer > 0.0f) {
-        rArmPitch = -0.95f + swingAngle * 1.15f;
+    if (p.weaponDrawn || p.swingTimer > 0.0f || state.inCharacterCreator) {
+        rArmPitch = -0.88f + swingAngle * 1.15f;
     } else if (p.castTimer > 0.0f) {
         rArmPitch = -1.35f;
     }
-    Mat4 rArm = torso * Mat4::translate({0.29f, 0.18f, 0}) * Mat4::rotateX(rArmPitch);
-    drawMesh(boxMesh_, rArm * Mat4::translate({0, -0.17f, 0}) * Mat4::scale({0.12f, 0.32f, 0.12f}), skin);
-    drawMesh(boxMesh_, rArm * Mat4::translate({0, -0.42f, 0.02f}) * Mat4::scale({0.13f, 0.28f, 0.13f}), armor);
+    Mat4 rArm = torso * Mat4::translate({0.27f * widthScale, 0.20f, 0}) * Mat4::rotateX(rArmPitch);
+    drawMesh(capsuleMesh_, rArm * Mat4::translate({0, -0.15f, 0}) * Mat4::scale({0.135f, 0.34f, 0.135f}), skin);
+    drawMesh(capsuleMesh_, rArm * Mat4::translate({0, -0.40f, 0.02f}) * Mat4::scale({0.14f, 0.30f, 0.14f}), armor);
 
-    if (p.weaponDrawn || p.swingTimer > 0.0f) {
-        // Wielding the Buster Sword in combat/skilling!
-        Mat4 swordM = rArm * Mat4::translate({0.0f, -0.54f, 0.10f})
-                           * Mat4::rotateX(1.32f)
-                           * Mat4::rotateY(0.18f)
-                           * Mat4::scale(0.95f);
-        drawMesh(busterSwordMesh_, swordM, bladeMat);
+    const Mesh* wepMesh = &busterSwordMesh_;
+    if (wc == WeaponClass::Katana) wepMesh = &katanaMesh_;
+    else if (wc == WeaponClass::SwordShield) wepMesh = &knightSwordMesh_;
+    else if (wc == WeaponClass::MakoStaff) wepMesh = &makoStaffMesh_;
+
+    if (p.weaponDrawn || p.swingTimer > 0.0f || state.inCharacterCreator) {
+        Mat4 wepM = rArm * Mat4::translate({0.0f, -0.52f, 0.10f})
+                         * Mat4::rotateX(1.30f)
+                         * Mat4::rotateY(0.18f)
+                         * Mat4::scale(0.96f);
+        drawMesh(*wepMesh, wepM, bladeMat);
     } else {
-        // Slung diagonally across SOLDIER back when exploring!
-        Mat4 backSword = torso * Mat4::translate({0.08f, -0.25f, -0.18f})
-                               * Mat4::rotateZ(0.45f)
-                               * Mat4::scale(0.92f);
-        drawMesh(busterSwordMesh_, backSword, bladeMat);
+        Mat4 backWep = torso * Mat4::translate({0.08f, -0.25f, -0.19f})
+                             * Mat4::rotateZ(0.45f)
+                             * Mat4::scale(0.92f);
+        drawMesh(*wepMesh, backWep, bladeMat);
     }
-    (void)isMoving;
 }
 
 // ============================================================================
-// NPCs & Enemies (Scrapper, Shinra Hound, Mako Sentinel, Ancient Mako Golem)
+// Sculpted NPCs & Enemies (Zero Lego Blocks!)
 // ============================================================================
 
 void Renderer::renderNpc(const Npc& npc, float time) {
     float bob = std::sin(time * 2.2f + float(npc.id)) * 0.02f;
     Mat4 root = Mat4::translate(npc.pos + Vec3(0, bob, 0)) * Mat4::rotateY(npc.yaw);
 
-    MaterialParams skin{MaterialTex::White, {0.88f, 0.72f, 0.60f}, {0,0,0}, 0.02f, 0.65f, 1.0f, 0.0f, 0.2f};
-    MaterialParams coat{MaterialTex::TimberPlaster, npc.tunicColor, {0,0,0}, 0.12f, 0.68f, 1.0f, 0.5f, 0.28f};
-    MaterialParams boots{MaterialTex::OrganicBark, {0.18f, 0.15f, 0.14f}, {0,0,0}, 0.1f, 0.72f, 1.0f, 0.4f, 0.15f};
+    MaterialParams skin{MaterialTex::White, {0.88f, 0.72f, 0.60f}, {0,0,0}, 0.02f, 0.58f, 1.0f, 0.0f, 0.25f};
+    MaterialParams coat{MaterialTex::TerrainDetail, npc.tunicColor, {0,0,0}, 0.12f, 0.62f, 1.5f, 0.35f, 0.34f};
+    MaterialParams boots{MaterialTex::OrganicBark, {0.18f, 0.15f, 0.14f}, {0,0,0}, 0.12f, 0.68f, 1.0f, 0.4f, 0.18f};
+    MaterialParams hair{MaterialTex::White, npc.id == 2 ? Vec3(0.46f, 0.26f, 0.18f) : (npc.id == 3 ? Vec3(0.84f, 0.86f, 0.90f) : Vec3(0.82f, 0.68f, 0.32f)),
+                        {0,0,0}, 0.12f, 0.46f, 1.0f, 0.0f, 0.35f};
     MaterialParams goldMarker{MaterialTex::White, {1.0f, 0.88f, 0.25f}, {1.2f, 0.92f, 0.18f}, 0.4f, 0.2f, 1.0f, 0.0f, 0.5f};
 
-    drawMesh(boxMesh_, root * Mat4::translate({-0.12f, 0.42f, 0}) * Mat4::scale({0.15f, 0.84f, 0.16f}), boots);
-    drawMesh(boxMesh_, root * Mat4::translate({ 0.12f, 0.42f, 0}) * Mat4::scale({0.15f, 0.84f, 0.16f}), boots);
-    drawMesh(boxMesh_, root * Mat4::translate({0, 1.15f, 0}) * Mat4::scale({0.46f, 0.72f, 0.28f}), coat);
-    drawMesh(sphereMesh_, root * Mat4::translate({0, 1.66f, 0}) * Mat4::scale({0.24f, 0.27f, 0.24f}), skin);
-    drawMesh(boxMesh_, root * Mat4::translate({-0.29f, 1.12f, 0}) * Mat4::scale({0.12f, 0.55f, 0.12f}), coat);
-    drawMesh(boxMesh_, root * Mat4::translate({ 0.29f, 1.12f, 0}) * Mat4::scale({0.12f, 0.55f, 0.12f}), coat);
+    drawMesh(capsuleMesh_, root * Mat4::translate({-0.11f, 0.44f, 0}) * Mat4::scale({0.16f, 0.88f, 0.16f}), boots);
+    drawMesh(capsuleMesh_, root * Mat4::translate({ 0.11f, 0.44f, 0}) * Mat4::scale({0.16f, 0.88f, 0.16f}), boots);
+    Mat4 torso = root * Mat4::translate({0, 1.20f, 0});
+    drawMesh(torsoMesh_, torso, coat);
+    drawMesh(capeMesh_, torso * Mat4::rotateX(0.06f), coat);
+    drawMesh(capsuleMesh_, torso * Mat4::translate({-0.26f, -0.02f, 0}) * Mat4::scale({0.13f, 0.56f, 0.13f}), coat);
+    drawMesh(capsuleMesh_, torso * Mat4::translate({ 0.26f, -0.02f, 0}) * Mat4::scale({0.13f, 0.56f, 0.13f}), coat);
+    Mat4 head = torso * Mat4::translate({0, 0.42f, 0});
+    drawMesh(headMesh_, head, skin);
+    int npcHair = (npc.id == 2) ? 1 : (npc.id == 3 ? 2 : 0);
+    drawMesh(hairMeshes_[static_cast<size_t>(npcHair)], head, hair);
 
-    // Floating Golden Quest Diamond above NPC
     Mat4 qm = Mat4::translate(npc.pos + Vec3(0, 2.25f + std::sin(time * 3.5f + float(npc.id)) * 0.12f, 0))
-            * Mat4::rotateY(time * 2.0f) * Mat4::scale({0.25f, 0.35f, 0.25f});
+            * Mat4::rotateY(time * 2.0f) * Mat4::scale({0.24f, 0.34f, 0.24f});
     drawMesh(crystalMesh_, qm, goldMarker);
 }
 
@@ -1281,71 +1354,63 @@ void Renderer::renderEnemy(const Enemy& e, float time) {
     if (e.chillTimer > 0.0f) flash += Vec3(0.08f, 0.30f, 0.52f);
 
     Mat4 root = Mat4::translate(e.pos) * Mat4::rotateY(e.yaw);
-    if (e.staggered) {
-        root = root * Mat4::rotateX(0.28f); // Staggered slump!
-    }
+    if (e.staggered) root = root * Mat4::rotateX(0.28f);
 
-    MaterialParams darkMetal{MaterialTex::ReactorSteel, {0.34f, 0.38f, 0.44f}, flash, 0.85f, 0.32f, 1.2f, 0.9f, 0.32f};
-    MaterialParams rustArmor{MaterialTex::CobbleStone, {0.46f, 0.34f, 0.28f}, flash, 0.45f, 0.62f, 1.2f, 0.8f, 0.22f};
+    MaterialParams darkMetal{MaterialTex::ReactorSteel, {0.36f, 0.40f, 0.48f}, flash, 0.88f, 0.28f, 1.2f, 0.9f, 0.38f};
+    MaterialParams rustArmor{MaterialTex::CobbleStone, {0.48f, 0.35f, 0.29f}, flash, 0.48f, 0.58f, 1.2f, 0.8f, 0.26f};
     MaterialParams redOptic{MaterialTex::White, {1.0f, 0.22f, 0.16f}, {1.6f, 0.25f, 0.18f}, 0.1f, 0.2f, 1.0f, 0.0f, 0.4f};
     MaterialParams makoCore{MaterialTex::MakoCrystal, {0.20f, 1.0f, 0.86f}, {0.30f, 1.45f, 1.20f}, 0.2f, 0.2f, 1.0f, 0.6f, 0.5f};
 
     float stride = std::sin(e.animPhase) * 0.45f;
 
     if (e.kind == EnemyKind::MakoScrapper) {
-        drawMesh(boxMesh_, root * Mat4::translate({-0.16f, 0.42f, 0}) * Mat4::rotateX(stride) * Mat4::scale({0.18f, 0.72f, 0.18f}), rustArmor);
-        drawMesh(boxMesh_, root * Mat4::translate({ 0.16f, 0.42f, 0}) * Mat4::rotateX(-stride) * Mat4::scale({0.18f, 0.72f, 0.18f}), rustArmor);
-        drawMesh(boxMesh_, root * Mat4::translate({0, 1.05f, 0.06f}) * Mat4::rotateX(0.18f) * Mat4::scale({0.58f, 0.62f, 0.36f}), rustArmor);
-        drawMesh(sphereMesh_, root * Mat4::translate({0, 1.52f, 0.12f}) * Mat4::scale({0.34f, 0.32f, 0.34f}), darkMetal);
-        drawMesh(boxMesh_, root * Mat4::translate({0, 1.54f, 0.27f}) * Mat4::scale({0.22f, 0.08f, 0.08f}), redOptic);
-        // Crystal club weapon
+        drawMesh(capsuleMesh_, root * Mat4::translate({-0.16f, 0.42f, 0}) * Mat4::rotateX(stride) * Mat4::scale({0.20f, 0.82f, 0.20f}), rustArmor);
+        drawMesh(capsuleMesh_, root * Mat4::translate({ 0.16f, 0.42f, 0}) * Mat4::rotateX(-stride) * Mat4::scale({0.20f, 0.82f, 0.20f}), rustArmor);
+        drawMesh(torsoMesh_,   root * Mat4::translate({0, 1.05f, 0.06f}) * Mat4::rotateX(0.22f) * Mat4::scale({1.15f, 0.95f, 1.25f}), rustArmor);
+        drawMesh(pauldronMesh_,root * Mat4::translate({-0.32f, 1.26f, 0.08f}) * Mat4::rotateZ(0.35f) * Mat4::scale(1.1f), darkMetal);
+        drawMesh(sphereMesh_,  root * Mat4::translate({0, 1.50f, 0.14f}) * Mat4::scale({0.34f, 0.32f, 0.34f}), darkMetal);
+        drawMesh(capsuleMesh_, root * Mat4::translate({0, 1.52f, 0.29f}) * Mat4::rotateZ(1.57f) * Mat4::scale({0.09f, 0.24f, 0.09f}), redOptic);
         drawMesh(crystalMesh_, root * Mat4::translate({0.42f, 1.05f, 0.35f}) * Mat4::rotateX(1.1f + stride * 0.5f) * Mat4::scale(0.55f), makoCore);
     } else if (e.kind == EnemyKind::GuardHound) {
-        // Quadruped Shinra biomechanical wolf
-        drawMesh(boxMesh_, root * Mat4::translate({0, 0.78f, 0}) * Mat4::scale({0.52f, 0.44f, 1.15f}), darkMetal);
-        drawMesh(boxMesh_, root * Mat4::translate({0, 0.96f, 0.66f}) * Mat4::scale({0.36f, 0.32f, 0.46f}), darkMetal);
-        drawMesh(boxMesh_, root * Mat4::translate({0, 1.00f, 0.88f}) * Mat4::scale({0.26f, 0.10f, 0.08f}), redOptic);
-        // 4 articulated robotic legs
-        const float lx[4] = {-0.24f, 0.24f, -0.24f, 0.24f};
+        // Sleek biomechanical Shinra Hound
+        drawMesh(capsuleMesh_, root * Mat4::translate({0, 0.78f, 0}) * Mat4::rotateX(1.57f) * Mat4::scale({0.55f, 1.25f, 0.48f}), darkMetal);
+        drawMesh(capsuleMesh_, root * Mat4::translate({0, 0.96f, 0.64f}) * Mat4::rotateX(1.35f) * Mat4::scale({0.34f, 0.52f, 0.32f}), darkMetal);
+        drawMesh(capsuleMesh_, root * Mat4::translate({0, 1.00f, 0.88f}) * Mat4::rotateZ(1.57f) * Mat4::scale({0.10f, 0.26f, 0.10f}), redOptic);
+        const float lx[4] = {-0.23f, 0.23f, -0.23f, 0.23f};
         const float lz[4] = { 0.40f, 0.40f, -0.40f, -0.40f};
         for (int i = 0; i < 4; ++i) {
             float s = (i == 0 || i == 3) ? stride : -stride;
-            drawMesh(boxMesh_, root * Mat4::translate({lx[i], 0.42f, lz[i]}) * Mat4::rotateX(s) * Mat4::scale({0.14f, 0.74f, 0.16f}), darkMetal);
+            drawMesh(capsuleMesh_, root * Mat4::translate({lx[i], 0.42f, lz[i]}) * Mat4::rotateX(s) * Mat4::scale({0.16f, 0.78f, 0.16f}), darkMetal);
         }
-        // Glowing dorsal reactor fins
         drawMesh(crystalMesh_, root * Mat4::translate({0, 0.98f, -0.15f}) * Mat4::rotateX(-0.5f) * Mat4::scale({0.35f, 0.45f, 0.35f}), makoCore);
     } else if (e.kind == EnemyKind::MakoSentinel) {
-        // Tall Armored Knight Automaton
-        drawMesh(boxMesh_, root * Mat4::translate({-0.22f, 0.55f, 0}) * Mat4::rotateX(stride) * Mat4::scale({0.24f, 1.1f, 0.26f}), darkMetal);
-        drawMesh(boxMesh_, root * Mat4::translate({ 0.22f, 0.55f, 0}) * Mat4::rotateX(-stride) * Mat4::scale({0.24f, 1.1f, 0.26f}), darkMetal);
-        drawMesh(boxMesh_, root * Mat4::translate({0, 1.55f, 0}) * Mat4::scale({0.88f, 0.96f, 0.52f}), darkMetal);
-        drawMesh(sphereMesh_, root * Mat4::translate({0, 1.55f, 0.25f}) * Mat4::scale(0.36f), makoCore);
-        drawMesh(boxMesh_, root * Mat4::translate({0, 2.25f, 0}) * Mat4::scale({0.38f, 0.40f, 0.38f}), darkMetal);
-        drawMesh(boxMesh_, root * Mat4::translate({0, 2.28f, 0.20f}) * Mat4::scale({0.28f, 0.09f, 0.06f}), redOptic);
-        // Energy Halberd
-        drawMesh(cylMesh_, root * Mat4::translate({0.58f, 1.6f, 0.3f}) * Mat4::rotateX(0.35f) * Mat4::scale({0.10f, 2.6f, 0.10f}), darkMetal);
+        drawMesh(capsuleMesh_, root * Mat4::translate({-0.22f, 0.56f, 0}) * Mat4::rotateX(stride) * Mat4::scale({0.26f, 1.15f, 0.26f}), darkMetal);
+        drawMesh(capsuleMesh_, root * Mat4::translate({ 0.22f, 0.56f, 0}) * Mat4::rotateX(-stride) * Mat4::scale({0.26f, 1.15f, 0.26f}), darkMetal);
+        drawMesh(torsoMesh_,   root * Mat4::translate({0, 1.52f, 0}) * Mat4::scale({1.65f, 1.45f, 1.65f}), darkMetal);
+        drawMesh(pauldronMesh_,root * Mat4::translate({-0.52f, 1.88f, 0}) * Mat4::rotateZ(0.35f) * Mat4::scale(1.6f), darkMetal);
+        drawMesh(pauldronMesh_,root * Mat4::translate({ 0.52f, 1.88f, 0}) * Mat4::rotateZ(-0.35f) * Mat4::scale(1.6f), darkMetal);
+        drawMesh(sphereMesh_,  root * Mat4::translate({0, 1.55f, 0.26f}) * Mat4::scale(0.38f), makoCore);
+        drawMesh(sphereMesh_,  root * Mat4::translate({0, 2.24f, 0}) * Mat4::scale({0.42f, 0.44f, 0.42f}), darkMetal);
+        drawMesh(capsuleMesh_, root * Mat4::translate({0, 2.28f, 0.21f}) * Mat4::rotateZ(1.57f) * Mat4::scale({0.09f, 0.28f, 0.09f}), redOptic);
+        drawMesh(cylMesh_,     root * Mat4::translate({0.58f, 1.6f, 0.3f}) * Mat4::rotateX(0.35f) * Mat4::scale({0.10f, 2.6f, 0.10f}), darkMetal);
         drawMesh(crystalMesh_, root * Mat4::translate({0.58f, 2.6f, 0.65f}) * Mat4::rotateX(0.35f) * Mat4::scale({0.45f, 0.7f, 0.45f}), makoCore);
     } else {
-        // BOSS: ANCIENT MAKO GOLEM (4.4m Towering Colossus with Orbiting Crystals!)
+        // BOSS: ANCIENT MAKO GOLEM (Sculpted Colossus + Rotating Reactor Torus + Orbiting Crystals!)
         float hover = std::sin(time * 2.2f) * 0.14f;
-        MaterialParams golemStone{MaterialTex::CobbleStone, {0.30f, 0.36f, 0.42f}, flash, 0.42f, 0.58f, 2.0f, 1.0f, 0.35f};
+        MaterialParams golemStone{MaterialTex::CobbleStone, {0.30f, 0.36f, 0.44f}, flash, 0.44f, 0.56f, 2.0f, 1.0f, 0.38f};
 
-        drawMesh(boxMesh_, root * Mat4::translate({-0.68f, 0.95f, 0}) * Mat4::rotateX(stride * 0.6f) * Mat4::scale({0.68f, 1.9f, 0.72f}), golemStone);
-        drawMesh(boxMesh_, root * Mat4::translate({ 0.68f, 0.95f, 0}) * Mat4::rotateX(-stride * 0.6f) * Mat4::scale({0.68f, 1.9f, 0.72f}), golemStone);
-        // Massive Reactor Torso
+        drawMesh(capsuleMesh_, root * Mat4::translate({-0.68f, 0.95f, 0}) * Mat4::rotateX(stride * 0.6f) * Mat4::scale({0.78f, 1.95f, 0.78f}), golemStone);
+        drawMesh(capsuleMesh_, root * Mat4::translate({ 0.68f, 0.95f, 0}) * Mat4::rotateX(-stride * 0.6f) * Mat4::scale({0.78f, 1.95f, 0.78f}), golemStone);
         Mat4 body = root * Mat4::translate({0, 2.65f + hover, 0});
-        drawMesh(boxMesh_, body * Mat4::scale({2.1f, 1.75f, 1.35f}), golemStone);
-        drawMesh(sphereMesh_, body * Mat4::translate({0, 0.05f, 0.62f}) * Mat4::scale(0.95f), makoCore);
-        // Shoulder Reactor Pauldrons
-        drawMesh(boxMesh_, body * Mat4::translate({-1.35f, 0.55f, 0}) * Mat4::scale({0.85f, 0.95f, 0.95f}), darkMetal);
-        drawMesh(boxMesh_, body * Mat4::translate({ 1.35f, 0.55f, 0}) * Mat4::scale({0.85f, 0.95f, 0.95f}), darkMetal);
-        // Floating Heavy Forearms
-        drawMesh(boxMesh_, body * Mat4::translate({-1.55f, -0.75f + std::sin(time * 3.0f) * 0.12f, 0.35f}) * Mat4::scale({0.68f, 1.35f, 0.72f}), golemStone);
-        drawMesh(boxMesh_, body * Mat4::translate({ 1.55f, -0.75f - std::sin(time * 3.0f) * 0.12f, 0.35f}) * Mat4::scale({0.68f, 1.35f, 0.72f}), golemStone);
-        // Head Crown + Red Eye Slit
-        drawMesh(boxMesh_, body * Mat4::translate({0, 1.25f, 0.1f}) * Mat4::scale({0.82f, 0.72f, 0.82f}), darkMetal);
-        drawMesh(boxMesh_, body * Mat4::translate({0, 1.28f, 0.52f}) * Mat4::scale({0.64f, 0.16f, 0.08f}), redOptic);
-        // 4 Orbiting Mako Crystal Shards!
+        drawMesh(torsoMesh_, body * Mat4::scale({3.8f, 2.75f, 3.8f}), golemStone);
+        drawMesh(sphereMesh_, body * Mat4::translate({0, 0.05f, 0.62f}) * Mat4::scale(0.98f), makoCore);
+        drawMesh(torusMesh_, body * Mat4::translate({0, 0.3f, -0.55f}) * Mat4::rotateX(1.57f) * Mat4::rotateZ(time * 1.1f) * Mat4::scale(1.65f), makoCore);
+        drawMesh(pauldronMesh_, body * Mat4::translate({-1.35f, 0.65f, 0}) * Mat4::rotateZ(0.32f) * Mat4::scale(3.6f), darkMetal);
+        drawMesh(pauldronMesh_, body * Mat4::translate({ 1.35f, 0.65f, 0}) * Mat4::rotateZ(-0.32f) * Mat4::scale(3.6f), darkMetal);
+        drawMesh(capsuleMesh_, body * Mat4::translate({-1.58f, -0.72f + std::sin(time * 3.0f) * 0.12f, 0.35f}) * Mat4::scale({0.75f, 1.45f, 0.75f}), golemStone);
+        drawMesh(capsuleMesh_, body * Mat4::translate({ 1.58f, -0.72f - std::sin(time * 3.0f) * 0.12f, 0.35f}) * Mat4::scale({0.75f, 1.45f, 0.75f}), golemStone);
+        drawMesh(sphereMesh_, body * Mat4::translate({0, 1.25f, 0.1f}) * Mat4::scale({0.88f, 0.78f, 0.88f}), darkMetal);
+        drawMesh(capsuleMesh_, body * Mat4::translate({0, 1.28f, 0.52f}) * Mat4::rotateZ(1.57f) * Mat4::scale({0.18f, 0.66f, 0.14f}), redOptic);
         for (int i = 0; i < 4; ++i) {
             float a = time * 1.4f + float(i) * PI * 0.5f;
             Vec3 orbPos = {std::cos(a) * 2.4f, 0.6f + std::sin(time * 2.5f + float(i)) * 0.25f, std::sin(a) * 2.4f};

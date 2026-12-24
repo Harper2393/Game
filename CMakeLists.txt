@@ -53,7 +53,7 @@ if(EMSCRIPTEN)
         -sFULL_ES3=1
         -sALLOW_MEMORY_GROWTH=1
         -sINITIAL_MEMORY=67108864
-        -sEXPORTED_FUNCTIONS=['_mr_init','_mr_set_joystick','_mr_tap_screen','_mr_camera_drag','_mr_camera_zoom','_mr_cast_ability','_mr_use_limit_break','_mr_use_item','_mr_craft_item','_mr_interact_nearest','_mr_accept_quests','_mr_toggle_auto_combat','_mr_get_state_json','_mr_load_save_string','_mr_get_save_string','_mr_set_viewport']
+        -sEXPORTED_FUNCTIONS=['_mr_init','_mr_set_joystick','_mr_tap_screen','_mr_camera_drag','_mr_camera_zoom','_mr_cast_ability','_mr_use_limit_break','_mr_use_item','_mr_craft_item','_mr_interact_nearest','_mr_accept_quests','_mr_toggle_auto_combat','_mr_set_combat_style','_mr_preview_character','_mr_create_character','_mr_open_creator','_mr_get_state_json','_mr_load_save_string','_mr_get_save_string','_mr_set_viewport']
         -sEXPORTED_RUNTIME_METHODS=['ccall','cwrap','UTF8ToString','stringToUTF8','lengthBytesUTF8']
     )
 elseif(ANDROID)
