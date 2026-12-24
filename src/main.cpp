@@ -271,6 +271,11 @@ void mr_open_creator() {
     mr::gApp->state.player.weaponDrawn = true;
 }
 
+void mr_upload_sprite(int slot, int w, int h, const uint8_t* rgba) {
+    if (!mr::gApp || !rgba) return;
+    mr::gApp->renderer.uploadSpriteTexture(slot, w, h, rgba);
+}
+
 void mr_set_viewport(int w, int h) {
     if (!mr::gApp) return;
     w = std::max(1, w);

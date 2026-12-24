@@ -1055,9 +1055,9 @@ void GameState::update(float dt) {
     dt = clampf(dt, 0.0f, 0.1f);
     worldTime += dt;
 
-    // Gentle turntable rotation while customizing hero in Character Creator
+    // Heroic idle breathing pose while customizing in Character Creator
     if (inCharacterCreator) {
-        player.yaw = std::fmod(player.yaw + dt * 0.42f, TWO_PI);
+        player.yaw = 0.0f;
         player.animPhase += dt * 2.0f;
         return;
     }

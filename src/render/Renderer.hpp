@@ -31,6 +31,23 @@ struct ProjectedLabel {
     bool isBig = false;
 };
 
+enum class SpriteSlot : int {
+    HeroBuster = 0,
+    HeroKatana = 1,
+    HeroShield = 2,
+    HeroStaff = 3,
+    EnemyScrapper = 4,
+    EnemyHound = 5,
+    EnemySentinel = 6,
+    EnemyGolem = 7,
+    NpcWarden = 8,
+    TreeOak = 9,
+    TreeWillow = 10,
+    MakoCrystal = 11,
+    MakoSpire = 12,
+    Count = 13
+};
+
 class Renderer {
 public:
     Renderer() = default;
@@ -39,6 +56,9 @@ public:
     bool init(int width, int height);
     void resize(int width, int height);
     void destroy();
+
+    void uploadSpriteTexture(int slot, int width, int height, const uint8_t* rgbaPixels);
+    bool hasSprite(SpriteSlot slot) const;
 
     void updateCamera(const GameState& state, float dt);
     void render(const GameState& state);
@@ -75,7 +95,7 @@ private:
     int width_ = 1280;
     int height_ = 720;
     Camera cam_;
-    float savedGameDist_ = 8.6f;
+    float savedGameDist_ = 8.8f;
     float savedGamePitch_ = 0.34f;
     Mat4 viewMat_;
     Mat4 projMat_;
@@ -88,6 +108,8 @@ private:
     Shader skyShader_;
     Shader waterShader_;
     Shader vfxShader_;
+    Shader spriteShader_;
+    Shader shadowBlobShader_;
     Shader bloomExtractShader_;
     Shader blurShader_;
     Shader compositeShader_;
@@ -106,6 +128,12 @@ private:
     int bloomH_ = 1;
     bool postProcessReady_ = false;
 
+    // Uploaded HD FF7 Remake Sprite Textures
+    std::array<GLuint, static_cast<size_t>(SpriteSlot::Count)> spriteTex_{};
+    Mesh spriteQuadMesh_;
+    Mesh groundQuadMesh_;
+    PointLight frameLights_[8];
+
     // Assets & Sculpted Meshes
     TextureLibrary textures_;
     Mesh terrainMesh_;
@@ -120,7 +148,6 @@ private:
     Mesh ringMesh_;
     Mesh slashMesh_;
 
-    // Sculpted FF7 Remake character, gear & nature meshes
     Mesh torsoMesh_;
     Mesh headMesh_;
     Mesh pauldronMesh_;
@@ -146,6 +173,11 @@ private:
     void destroyPostProcess();
 
     void drawMesh(const Mesh& mesh, const Mat4& model, const MaterialParams& mat);
+    void drawContactShadow(const Vec3& worldPos, float radiusX, float radiusZ, float opacity = 0.52f);
+    void drawPbrSprite(SpriteSlot slot, const Vec3& worldBasePos, float width, float height,
+                       bool flipX = false, float tiltZ = 0.0f, const Vec3& tint = {1, 1, 1},
+                       const Vec3& emissive = {0, 0, 0}, float swayAmt = 0.0f, float time = 0.0f);
+    void renderSpritesPass(const GameState& state);
     void renderSceneGeometry(const GameState& state);
     void renderCitadelStructures(const GameState& state);
     void renderAncientRuins(const GameState& state);

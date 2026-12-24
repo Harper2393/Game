@@ -717,10 +717,10 @@
     #cmd-deck { gap: 4px; bottom: max(8px, env(safe-area-inset-bottom)); right: max(10px, env(safe-area-inset-right)); }
     .cmd-row { gap: 5px; }
 
-    #top-center { max-width: min(270px, 32vw); }
-    #target-frame { width: min(210px, 31vw); padding: 4px 8px; }
+    #top-center { left: 45%; max-width: min(228px, 28vw); }
+    #target-frame { width: min(204px, 29vw); padding: 4px 8px; }
     .target-head { font-size: 0.64rem; }
-    #event-toast { font-size: 0.60rem; padding: 3px 9px; max-width: min(270px, 32vw); }
+    #event-toast { font-size: 0.58rem; padding: 3px 8px; max-width: min(228px, 28vw); overflow: hidden; text-overflow: ellipsis; }
     #dialog-box { bottom: 60px; padding: 6px 10px; }
 
     #creator-card { width: min(340px, 54vw); padding: 9px 11px; }
@@ -764,7 +764,17 @@
     </div>
 
     <div class="cc-row">
-      <div class="cc-lbl"><span>Build</span></div>
+      <div class="cc-lbl"><span>Hero Class &amp; Starting Weapon</span><span>Live HD Preview</span></div>
+      <div class="pill-group" id="cc-weapon">
+        <button class="pill-btn active" data-val="0">Buster SOLDIER<span class="pill-sub">Strength XP</span></button>
+        <button class="pill-btn" data-val="1">Blademaster<span class="pill-sub">Attack XP</span></button>
+        <button class="pill-btn" data-val="2">Mako Paladin<span class="pill-sub">Defense XP</span></button>
+        <button class="pill-btn" data-val="3">Lifestream Mage<span class="pill-sub">Magic / All</span></button>
+      </div>
+    </div>
+
+    <div class="cc-row">
+      <div class="cc-lbl"><span>Physique Build</span></div>
       <div class="pill-group" id="cc-build">
         <button class="pill-btn active" data-val="0">Athletic</button>
         <button class="pill-btn" data-val="1">Lean</button>
@@ -772,58 +782,27 @@
       </div>
     </div>
 
-    <div class="cc-row">
-      <div class="cc-lbl"><span>Hair Style</span></div>
-      <div class="pill-group" id="cc-hairstyle">
-        <button class="pill-btn active" data-val="0">Spiky</button>
-        <button class="pill-btn" data-val="1">Long</button>
-        <button class="pill-btn" data-val="2">Tactical</button>
-        <button class="pill-btn" data-val="3">Ponytail</button>
-      </div>
-    </div>
-
     <div class="cc-row" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
       <div>
-        <div class="cc-lbl"><span>Hair Color</span></div>
+        <div class="cc-lbl"><span>Armor Tint</span></div>
+        <div class="swatch-row" id="cc-outfit">
+          <div class="swatch active" data-val="0" style="background:#212e4d;" title="SOLDIER Classic"></div>
+          <div class="swatch" data-val="1" style="background:#8a2c38;" title="Crimson Guard"></div>
+          <div class="swatch" data-val="2" style="background:#1f7a70;" title="Mako Emerald"></div>
+          <div class="swatch" data-val="3" style="background:#262b38;" title="Obsidian"></div>
+          <div class="swatch" data-val="4" style="background:#c4ccd9;" title="Aether Ivory"></div>
+        </div>
+      </div>
+      <div>
+        <div class="cc-lbl"><span>Lifestream Aura</span></div>
         <div class="swatch-row" id="cc-haircolor">
           <div class="swatch active" data-val="0" style="background:#f0cc57;" title="Gold"></div>
           <div class="swatch" data-val="1" style="background:#d1dbe8;" title="Silver"></div>
-          <div class="swatch" data-val="2" style="background:#1e202b;" title="Raven"></div>
-          <div class="swatch" data-val="3" style="background:#704029;" title="Chestnut"></div>
-          <div class="swatch" data-val="4" style="background:#b82e33;" title="Crimson"></div>
-          <div class="swatch" data-val="5" style="background:#33d6d1;" title="Mako"></div>
+          <div class="swatch" data-val="2" style="background:#445577;" title="Shadow"></div>
+          <div class="swatch" data-val="3" style="background:#c46a3b;" title="Amber"></div>
+          <div class="swatch" data-val="4" style="background:#d93840;" title="Crimson"></div>
+          <div class="swatch" data-val="5" style="background:#33f5e0;" title="Mako"></div>
         </div>
-      </div>
-      <div>
-        <div class="cc-lbl"><span>Skin Tone</span></div>
-        <div class="swatch-row" id="cc-skin">
-          <div class="swatch" data-val="0" style="background:#f5d6c2;"></div>
-          <div class="swatch active" data-val="1" style="background:#e6bd9e;"></div>
-          <div class="swatch" data-val="2" style="background:#c79673;"></div>
-          <div class="swatch" data-val="3" style="background:#946647;"></div>
-          <div class="swatch" data-val="4" style="background:#61402e;"></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="cc-row">
-      <div class="cc-lbl"><span>SOLDIER Outfit Theme</span></div>
-      <div class="swatch-row" id="cc-outfit">
-        <div class="swatch active" data-val="0" style="background:#212e4d;" title="SOLDIER Navy"></div>
-        <div class="swatch" data-val="1" style="background:#752430;" title="Crimson Guard"></div>
-        <div class="swatch" data-val="2" style="background:#1f5752;" title="Mako Emerald"></div>
-        <div class="swatch" data-val="3" style="background:#1c1e26;" title="Obsidian"></div>
-        <div class="swatch" data-val="4" style="background:#b8bdc7;" title="Aether Ivory"></div>
-      </div>
-    </div>
-
-    <div class="cc-row">
-      <div class="cc-lbl"><span>Starting Weapon &amp; Training Style</span></div>
-      <div class="pill-group" id="cc-weapon">
-        <button class="pill-btn active" data-val="0">Buster Sword<span class="pill-sub">Strength XP</span></button>
-        <button class="pill-btn" data-val="1">Katana<span class="pill-sub">Attack XP</span></button>
-        <button class="pill-btn" data-val="2">Blade &amp; Shield<span class="pill-sub">Defense XP</span></button>
-        <button class="pill-btn" data-val="3">Mako Staff<span class="pill-sub">Magic / All</span></button>
       </div>
     </div>
 
@@ -978,6 +957,7 @@ function sendCreatorPreview() {
 
 function wireChoiceGroup(containerId, key) {
   const el = document.getElementById(containerId);
+  if (!el) return;
   el.querySelectorAll('[data-val]').forEach(btn => {
     btn.addEventListener('click', () => {
       el.querySelectorAll('[data-val]').forEach(b => b.classList.remove('active'));
@@ -988,9 +968,7 @@ function wireChoiceGroup(containerId, key) {
   });
 }
 wireChoiceGroup('cc-build', 'build');
-wireChoiceGroup('cc-hairstyle', 'hairStyle');
 wireChoiceGroup('cc-haircolor', 'hairColor');
-wireChoiceGroup('cc-skin', 'skin');
 wireChoiceGroup('cc-outfit', 'outfit');
 wireChoiceGroup('cc-weapon', 'weapon');
 document.getElementById('cc-name').addEventListener('input', sendCreatorPreview);
@@ -1004,11 +982,68 @@ document.getElementById('cc-begin').addEventListener('click', () => {
   autoSave();
 });
 
+// Parallel HD FF7 Remake WebP Sprite Loader (matches SpriteSlot enum 0..12)
+const HD_SPRITE_ASSETS = [
+  'assets/hero_buster.webp',
+  'assets/hero_katana.webp',
+  'assets/hero_shield.webp',
+  'assets/hero_staff.webp',
+  'assets/enemy_scrapper.webp',
+  'assets/enemy_hound.webp',
+  'assets/enemy_sentinel.webp',
+  'assets/enemy_golem.webp',
+  'assets/npc_warden.webp',
+  'assets/tree_oak.webp',
+  'assets/tree_willow.webp',
+  'assets/mako_crystal.webp',
+  'assets/mako_spire.webp'
+];
+
+async function loadAllHdSprites() {
+  const scratch = document.createElement('canvas');
+  const sctx = scratch.getContext('2d', { willReadFrequently: true });
+  let loaded = 0;
+
+  await Promise.allSettled(HD_SPRITE_ASSETS.map((url, slot) => new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || 512;
+        const h = img.naturalHeight || 512;
+        if (scratch.width !== w || scratch.height !== h) {
+          scratch.width = w;
+          scratch.height = h;
+        }
+        sctx.clearRect(0, 0, w, h);
+        sctx.drawImage(img, 0, 0, w, h);
+        const rgba = sctx.getImageData(0, 0, w, h).data;
+        const ptr = Module._malloc(rgba.byteLength);
+        if (ptr) {
+          Module.HEAPU8.set(rgba, ptr);
+          Module._mr_upload_sprite(slot, w, h, ptr);
+          Module._free(ptr);
+          loaded++;
+        }
+      } catch (err) {
+        console.warn('[MakoRealm] Sprite upload failed for', url, err);
+      }
+      resolve();
+    };
+    img.onerror = () => {
+      console.warn('[MakoRealm] Sprite failed to load:', url);
+      resolve();
+    };
+    img.src = url;
+  })));
+  console.log(`[MakoRealm] Uploaded ${loaded}/${HD_SPRITE_ASSETS.length} HD FF7 Remake WebP sprites.`);
+}
+
 var Module = {
   canvas: document.getElementById('canvas'),
   print: (t) => console.log('[MakoRealm]', t),
   printErr: (t) => console.error('[MakoRealm]', t),
-  onRuntimeInitialized: () => {
+  onRuntimeInitialized: async () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.floor(window.innerWidth * dpr));
     const h = Math.max(1, Math.floor(window.innerHeight * dpr));
@@ -1021,7 +1056,8 @@ var Module = {
     } else {
       sendCreatorPreview();
     }
-    setTimeout(() => document.getElementById('splash').classList.add('hidden'), 280);
+    await loadAllHdSprites();
+    setTimeout(() => document.getElementById('splash').classList.add('hidden'), 120);
     requestAnimationFrame(syncHudLoop);
     setInterval(autoSave, 12000);
   }

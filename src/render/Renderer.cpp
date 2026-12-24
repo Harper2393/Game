@@ -462,6 +462,127 @@ void main() {
 )";
 
 // ============================================================================
+// HD-2D PBR Sprite Shader (3D Point-Lit, Atmospheric Fog, Wind Sway & Tinting)
+// ============================================================================
+static const char* SPRITE_VERT_SRC = R"(#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aPos;  // x in [-0.5, 0.5], y in [0.0, 1.0]
+layout(location = 2) in vec2 aUV;
+
+uniform mat4 uVP;
+uniform vec3 uBasePos;
+uniform vec3 uCamRight;
+uniform vec2 uSize;
+uniform float uFlipX;
+uniform float uTiltZ;
+uniform float uSway;
+uniform float uTime;
+
+out vec2 vUV;
+out vec3 vWorldPos;
+
+void main() {
+    float lx = aPos.x * uSize.x;
+    float ly = aPos.y * uSize.y;
+
+    // Smooth tilt (attack lunge / lean) + wind sway on upper foliage
+    float c = cos(uTiltZ), s = sin(uTiltZ);
+    float rx = lx * c - ly * s;
+    float ry = lx * s + ly * c;
+    rx += sin(uTime * 1.9 + uBasePos.x * 0.45 + uBasePos.z * 0.35) * uSway * aPos.y * aPos.y;
+
+    vec3 wp = uBasePos + uCamRight * rx + vec3(0.0, ry, 0.0);
+    vWorldPos = wp;
+    float u = (uFlipX > 0.5) ? (1.0 - aUV.x) : aUV.x;
+    vUV = vec2(u, aUV.y);
+    gl_Position = uVP * vec4(wp, 1.0);
+}
+)";
+
+static const char* SPRITE_FRAG_SRC = R"(#version 300 es
+precision highp float;
+
+in vec2 vUV;
+in vec3 vWorldPos;
+
+uniform sampler2D uSpriteTex;
+uniform vec3 uCamPos;
+uniform vec3 uTint;
+uniform vec3 uEmissive;
+uniform vec4 uPointLightPosRad[8];
+uniform vec4 uPointLightColInt[8];
+
+out vec4 FragColor;
+
+void main() {
+    vec4 tex = texture(uSpriteTex, vUV);
+    if (tex.a < 0.06) discard;
+
+    // Decode sRGB sprite artwork to linear so it matches our PBR world + ACES filmic pass!
+    vec3 col = pow(clamp(tex.rgb, 0.001, 1.0), vec3(2.2)) * uTint;
+
+    // Preserve the artist-rendered PBR shading inside the sprite while dynamically
+    // integrating 3D Midgar twilight ambient + all 8 dynamic world point lights!
+    vec3 lightAccum = vec3(0.86, 0.90, 0.96);
+    for (int i = 0; i < 8; ++i) {
+        vec3 lpos = uPointLightPosRad[i].xyz;
+        float rad = uPointLightPosRad[i].w;
+        float dist = length(lpos - vWorldPos);
+        if (dist < rad) {
+            float att = clamp(1.0 - dist / rad, 0.0, 1.0);
+            att = att * att;
+            lightAccum += uPointLightColInt[i].rgb * (uPointLightColInt[i].w * 0.16 * att);
+        }
+    }
+
+    // Subtle FF7 Remake top-edge dusk rim highlight
+    float topRim = smoothstep(0.55, 0.98, 1.0 - vUV.y) * 0.14;
+    col = col * lightAccum + vec3(0.24, 0.72, 0.85) * topRim * col + uEmissive;
+
+    // Match atmospheric distance & height fog seamlessly with the 3D terrain!
+    float camDist = length(uCamPos - vWorldPos);
+    float fogFactor = clamp((camDist - 26.0) / 88.0, 0.0, 0.84);
+    vec3 fogCol = vec3(0.055, 0.095, 0.155);
+    col = mix(col, fogCol, fogFactor);
+
+    // Match scene FBO encoding before Bloom + ACES Composite
+    FragColor = vec4(col / (col + vec3(0.85)), tex.a);
+}
+)";
+
+// ============================================================================
+// Soft Ground Contact Shadow Shader (Instantly Grounds Every Sprite in 3D!)
+// ============================================================================
+static const char* BLOB_VERT_SRC = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUV;
+uniform mat4 uModel;
+uniform mat4 uVP;
+out vec2 vUV;
+void main() {
+    vUV = aUV;
+    gl_Position = uVP * uModel * vec4(aPos, 1.0);
+}
+)";
+
+static const char* BLOB_FRAG_SRC = R"(#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform float uOpacity;
+out vec4 FragColor;
+void main() {
+    vec2 d = (vUV - 0.5) * 2.0;
+    float r2 = dot(d, d);
+    if (r2 > 0.94) discard;
+    float s = smoothstep(0.94, 0.0, r2);
+    float a = s * s * uOpacity;
+    FragColor = vec4(0.01, 0.02, 0.04, a);
+}
+)";
+
+// ============================================================================
 // Camera Helpers
 // ============================================================================
 
@@ -526,6 +647,29 @@ bool Renderer::init(int width, int height) {
     lanternMesh_     = MeshFactory::createStreetLantern();
     quadMesh_        = MeshFactory::createFullscreenQuad();
 
+    // Bottom-anchored upright billboard quad (x in [-0.5, 0.5], y in [0, 1], UV top=0 bottom=1)
+    {
+        std::vector<Vertex> sv = {
+            {{-0.5f, 0.0f, 0.0f}, {0, 0, 1}, {0.0f, 1.0f}, {1, 1, 1}},
+            {{ 0.5f, 0.0f, 0.0f}, {0, 0, 1}, {1.0f, 1.0f}, {1, 1, 1}},
+            {{ 0.5f, 1.0f, 0.0f}, {0, 0, 1}, {1.0f, 0.0f}, {1, 1, 1}},
+            {{-0.5f, 1.0f, 0.0f}, {0, 0, 1}, {0.0f, 0.0f}, {1, 1, 1}}
+        };
+        std::vector<uint32_t> si = {0, 1, 2, 0, 2, 3};
+        spriteQuadMesh_.upload(sv, si);
+    }
+    // Horizontal ground quad for soft contact shadows
+    {
+        std::vector<Vertex> gv = {
+            {{-0.5f, 0.0f, -0.5f}, {0, 1, 0}, {0.0f, 0.0f}, {1, 1, 1}},
+            {{ 0.5f, 0.0f, -0.5f}, {0, 1, 0}, {1.0f, 0.0f}, {1, 1, 1}},
+            {{ 0.5f, 0.0f,  0.5f}, {0, 1, 0}, {1.0f, 1.0f}, {1, 1, 1}},
+            {{-0.5f, 0.0f,  0.5f}, {0, 1, 0}, {0.0f, 1.0f}, {1, 1, 1}}
+        };
+        std::vector<uint32_t> gi = {0, 2, 1, 0, 3, 2};
+        groundQuadMesh_.upload(gv, gi);
+    }
+
     initShadowMap();
     initPostProcess(width_, height_);
 
@@ -543,10 +687,29 @@ bool Renderer::initShaders() {
     ok &= skyShader_.compile(SKY_VERT_SRC, SKY_FRAG_SRC, "sky");
     ok &= waterShader_.compile(WATER_VERT_SRC, WATER_FRAG_SRC, "water");
     ok &= vfxShader_.compile(VFX_VERT_SRC, VFX_FRAG_SRC, "vfx");
+    ok &= spriteShader_.compile(SPRITE_VERT_SRC, SPRITE_FRAG_SRC, "sprite");
+    ok &= shadowBlobShader_.compile(BLOB_VERT_SRC, BLOB_FRAG_SRC, "shadow_blob");
     ok &= bloomExtractShader_.compile(QUAD_VERT_SRC, BLOOM_EXTRACT_FRAG_SRC, "bloom_extract");
     ok &= blurShader_.compile(QUAD_VERT_SRC, BLUR_FRAG_SRC, "blur");
     ok &= compositeShader_.compile(QUAD_VERT_SRC, COMPOSITE_FRAG_SRC, "composite");
     return ok;
+}
+
+void Renderer::uploadSpriteTexture(int slot, int width, int height, const uint8_t* rgbaPixels) {
+    if (slot < 0 || slot >= static_cast<int>(SpriteSlot::Count) || !rgbaPixels || width <= 0 || height <= 0) return;
+    GLuint& tex = spriteTex_[static_cast<size_t>(slot)];
+    if (!tex) glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaPixels);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
+bool Renderer::hasSprite(SpriteSlot slot) const {
+    return spriteTex_[static_cast<size_t>(slot)] != 0;
 }
 
 bool Renderer::initShadowMap() {
@@ -640,6 +803,9 @@ void Renderer::resize(int width, int height) {
 
 void Renderer::destroy() {
     destroyPostProcess();
+    for (GLuint& t : spriteTex_) {
+        if (t) { glDeleteTextures(1, &t); t = 0; }
+    }
     if (shadowTex_) glDeleteTextures(1, &shadowTex_);
     if (shadowFbo_) glDeleteFramebuffers(1, &shadowFbo_);
     shadowTex_ = shadowFbo_ = 0;
@@ -662,11 +828,11 @@ void Renderer::updateCamera(const GameState& state, float dt) {
 
     if (state.inCharacterCreator) {
         // Cinematic FF7 Remake Character Creator close-up portrait shot!
-        float sideOffset = (aspect > 1.25f) ? 0.92f : 0.0f;
-        Vec3 desiredTarget = state.player.pos + Vec3(sideOffset, 1.15f, 0.0f);
+        float sideOffset = (aspect > 1.25f) ? 0.85f : 0.0f;
+        Vec3 desiredTarget = state.player.pos + Vec3(sideOffset, 1.25f, 0.0f);
         cam_.target = lerp(cam_.target, desiredTarget, std::min(1.0f, dt * 7.0f));
-        cam_.distance = lerpf(cam_.distance, 3.95f, std::min(1.0f, dt * 6.5f));
-        cam_.pitch = lerpf(cam_.pitch, 0.14f, std::min(1.0f, dt * 6.5f));
+        cam_.distance = lerpf(cam_.distance, 3.60f, std::min(1.0f, dt * 6.5f));
+        cam_.pitch = lerpf(cam_.pitch, 0.08f, std::min(1.0f, dt * 6.5f));
         cam_.yaw = angleLerp(cam_.yaw, 0.0f, std::min(1.0f, dt * 5.0f));
         cam_.fovDeg = lerpf(cam_.fovDeg, 45.0f, std::min(1.0f, dt * 6.0f));
 
@@ -892,21 +1058,20 @@ void Renderer::render(const GameState& state) {
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, shadowTex_);
 
-    PointLight lights[8];
-    gatherPointLights(state, lights);
+    gatherPointLights(state, frameLights_);
     pbrShader_.setInt("uPointLightCount", 8);
     GLint locPos = pbrShader_.getLoc("uPointLightPosRad");
     GLint locCol = pbrShader_.getLoc("uPointLightColInt");
     float posData[32], colData[32];
     for (int i = 0; i < 8; ++i) {
-        posData[i * 4 + 0] = lights[i].pos.x;
-        posData[i * 4 + 1] = lights[i].pos.y;
-        posData[i * 4 + 2] = lights[i].pos.z;
-        posData[i * 4 + 3] = lights[i].radius;
-        colData[i * 4 + 0] = lights[i].color.x;
-        colData[i * 4 + 1] = lights[i].color.y;
-        colData[i * 4 + 2] = lights[i].color.z;
-        colData[i * 4 + 3] = lights[i].intensity;
+        posData[i * 4 + 0] = frameLights_[i].pos.x;
+        posData[i * 4 + 1] = frameLights_[i].pos.y;
+        posData[i * 4 + 2] = frameLights_[i].pos.z;
+        posData[i * 4 + 3] = frameLights_[i].radius;
+        colData[i * 4 + 0] = frameLights_[i].color.x;
+        colData[i * 4 + 1] = frameLights_[i].color.y;
+        colData[i * 4 + 2] = frameLights_[i].color.z;
+        colData[i * 4 + 3] = frameLights_[i].intensity;
     }
     if (locPos >= 0) glUniform4fv(locPos, 8, posData);
     if (locCol >= 0) glUniform4fv(locCol, 8, colData);
@@ -925,7 +1090,10 @@ void Renderer::render(const GameState& state) {
     // 2c. Luminous River Water
     renderWater(state);
 
-    // 2d. Additive/Alpha VFX, Spells, Sword Slashes, Target Reticles & Lifestream Motes
+    // 2d. Ground Contact Shadows + Depth-Sorted HD-2D FF7 Remake PBR Sprites!
+    renderSpritesPass(state);
+
+    // 2e. Additive/Alpha VFX, Spells, Sword Slashes, Target Reticles & Lifestream Motes
     renderVfxAndMotes(state);
 
     // ------------------------------------------------------------------------
@@ -1017,14 +1185,254 @@ void Renderer::renderWater(const GameState& state) {
     glDisable(GL_BLEND);
 }
 
+void Renderer::drawContactShadow(const Vec3& worldPos, float radiusX, float radiusZ, float opacity) {
+    float gy = WorldTerrain::getHeight(worldPos.x, worldPos.z);
+    Vec3 n = WorldTerrain::getNormal(worldPos.x, worldPos.z).normalized();
+    Vec3 right = cross({0.0f, 0.0f, 1.0f}, n).normalized();
+    Vec3 fwd = cross(n, right).normalized();
+    Vec3 center = {worldPos.x, gy + 0.075f, worldPos.z};
+
+    Mat4 m = Mat4::identity();
+    m.m[0] = right.x * (radiusX * 2.0f); m.m[1] = right.y * (radiusX * 2.0f); m.m[2]  = right.z * (radiusX * 2.0f);
+    m.m[4] = n.x;                        m.m[5] = n.y;                        m.m[6]  = n.z;
+    m.m[8] = fwd.x * (radiusZ * 2.0f);   m.m[9] = fwd.y * (radiusZ * 2.0f);   m.m[10] = fwd.z * (radiusZ * 2.0f);
+    m.m[12] = center.x;                  m.m[13] = center.y;                  m.m[14] = center.z;
+
+    shadowBlobShader_.setMat4("uModel", m);
+    shadowBlobShader_.setFloat("uOpacity", opacity);
+    groundQuadMesh_.draw();
+}
+
+void Renderer::drawPbrSprite(SpriteSlot slot, const Vec3& worldBasePos, float width, float height,
+                             bool flipX, float tiltZ, const Vec3& tint, const Vec3& emissive,
+                             float swayAmt, float time) {
+    GLuint tex = spriteTex_[static_cast<size_t>(slot)];
+    if (!tex) return;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    spriteShader_.setVec3("uBasePos", worldBasePos);
+    spriteShader_.setVec2("uSize", {width, height});
+    spriteShader_.setFloat("uFlipX", flipX ? 1.0f : 0.0f);
+    spriteShader_.setFloat("uTiltZ", tiltZ);
+    spriteShader_.setVec3("uTint", tint);
+    spriteShader_.setVec3("uEmissive", emissive);
+    spriteShader_.setFloat("uSway", swayAmt);
+    spriteShader_.setFloat("uTime", time);
+    spriteQuadMesh_.draw();
+}
+
+void Renderer::renderSpritesPass(const GameState& state) {
+    bool anySprite = false;
+    for (GLuint t : spriteTex_) if (t != 0) { anySprite = true; break; }
+    if (!anySprite) return;
+
+    struct SpriteDraw {
+        SpriteSlot slot;
+        Vec3 pos;
+        float w, h;
+        bool flipX;
+        float tiltZ;
+        Vec3 tint;
+        Vec3 emissive;
+        float sway;
+        float shadowR;
+        float shadowOp;
+        float distSq;
+    };
+
+    Vec3 eye = cam_.eyePos();
+    Vec3 camFwd = (cam_.target - eye);
+    camFwd.y = 0.0f;
+    camFwd = camFwd.normalized();
+    Vec3 camRight = cross(camFwd, {0, 1, 0}).normalized();
+    float t = state.worldTime;
+
+    std::vector<SpriteDraw> list;
+    list.reserve(64);
+
+    auto push = [&](SpriteSlot slot, const Vec3& pos, float w, float h, bool flipX, float tiltZ,
+                    const Vec3& tint, const Vec3& emissive, float sway, float shadowR, float shadowOp) {
+        if (!hasSprite(slot)) return;
+        Vec3 d = pos - eye;
+        list.push_back({slot, pos, w, h, flipX, tiltZ, tint, emissive, sway, shadowR, shadowOp, d.lengthSq()});
+    };
+
+    // 1. Central Grand Mako Reactor Fountain Spire!
+    if (hasSprite(SpriteSlot::MakoSpire)) {
+        float by = WorldTerrain::getHeight(0.0f, 0.0f);
+        push(SpriteSlot::MakoSpire, {0.0f, by - 0.12f, 0.0f}, 7.8f, 7.8f, false, 0.0f,
+             {1.0f, 1.0f, 1.0f}, {0.03f, 0.14f, 0.12f}, 0.0f, 3.4f, 0.45f);
+    }
+
+    // 2. Trees & Crystal Ore Veins
+    for (const auto& r : state.resources) {
+        if (r.depleted) continue;
+        float shake = r.shakeTimer > 0.0f ? std::sin(t * 52.0f) * 0.07f : 0.0f;
+        if (r.type == ResourceType::OakTree && hasSprite(SpriteSlot::TreeOak)) {
+            float sz = 6.2f * r.scale;
+            push(SpriteSlot::TreeOak, r.pos + Vec3(0, -0.10f, 0), sz, sz, (r.id % 2 == 0), shake,
+                 {0.96f, 1.0f, 0.94f}, {0, 0, 0}, 0.14f, 2.3f * r.scale, 0.44f);
+        } else if (r.type == ResourceType::AetherWillow && hasSprite(SpriteSlot::TreeWillow)) {
+            float sz = 6.5f * r.scale;
+            push(SpriteSlot::TreeWillow, r.pos + Vec3(0, -0.10f, 0), sz, sz, (r.id % 2 == 1), shake,
+                 {1.0f, 1.0f, 1.0f}, {0.04f, 0.18f, 0.16f}, 0.18f, 2.4f * r.scale, 0.42f);
+        } else if ((r.type == ResourceType::IronVein || r.type == ResourceType::MithrilVein ||
+                    r.type == ResourceType::MakoCrystalVein) && hasSprite(SpriteSlot::MakoCrystal)) {
+            Vec3 tint = {1.0f, 1.0f, 1.0f};
+            Vec3 emis = {0.05f, 0.22f, 0.20f};
+            if (r.type == ResourceType::IronVein) { tint = {1.05f, 0.82f, 0.65f}; emis = {0.02f, 0.01f, 0.0f}; }
+            else if (r.type == ResourceType::MithrilVein) { tint = {0.74f, 0.88f, 1.18f}; emis = {0.03f, 0.09f, 0.20f}; }
+            float sz = 2.35f * r.scale;
+            push(SpriteSlot::MakoCrystal, r.pos + Vec3(0, -0.06f, 0), sz, sz, (r.id % 2 == 0), shake,
+                 tint, emis, 0.0f, 1.15f * r.scale, 0.48f);
+        }
+    }
+
+    // 3. Citadel NPCs
+    for (const auto& npc : state.npcs) {
+        if (!hasSprite(SpriteSlot::NpcWarden)) continue;
+        Vec3 tint = (npc.id == 2) ? Vec3(1.06f, 0.92f, 0.96f)
+                  : (npc.id == 3 ? Vec3(0.86f, 1.04f, 1.06f) : Vec3(1.0f, 1.0f, 1.0f));
+        float bob = std::sin(t * 2.2f + float(npc.id)) * 0.03f;
+        push(SpriteSlot::NpcWarden, npc.pos + Vec3(0, bob, 0), 2.25f, 2.25f, (npc.id == 2), 0.0f,
+             tint, {0, 0, 0}, 0.0f, 0.68f, 0.48f);
+    }
+
+    // 4. Monsters & Ancient Mako Golem Boss!
+    for (const auto& e : state.enemies) {
+        if (!e.alive) continue;
+        SpriteSlot slot = SpriteSlot::EnemyScrapper;
+        float sz = 2.35f;
+        float shR = 0.85f;
+        if (e.kind == EnemyKind::GuardHound) { slot = SpriteSlot::EnemyHound; sz = 2.15f; shR = 0.95f; }
+        else if (e.kind == EnemyKind::MakoSentinel) { slot = SpriteSlot::EnemySentinel; sz = 2.95f; shR = 1.05f; }
+        else if (e.kind == EnemyKind::AncientMakoGolem) { slot = SpriteSlot::EnemyGolem; sz = 5.4f; shR = 2.15f; }
+        if (!hasSprite(slot)) continue;
+
+        Vec3 facing{std::sin(e.yaw), 0.0f, std::cos(e.yaw)};
+        bool flip = dot(facing, camRight) < -0.15f;
+        float bob = std::fabs(std::sin(e.animPhase)) * 0.08f;
+        float tilt = e.staggered ? 0.18f : (e.hitFlash > 0.0f ? -0.12f : 0.0f);
+        Vec3 tint = {1.0f, 1.0f, 1.0f};
+        Vec3 emis = {0.0f, 0.0f, 0.0f};
+        if (e.hitFlash > 0.0f) emis += Vec3(0.95f, 0.30f, 0.25f);
+        if (e.staggered) emis += Vec3(0.42f, 0.24f, 0.04f);
+        if (e.chillTimer > 0.0f) tint = {0.72f, 0.92f, 1.18f};
+        if (e.isBoss) emis += Vec3(0.04f, 0.14f, 0.12f);
+
+        push(slot, e.pos + Vec3(0, bob, 0), sz, sz, flip, tilt, tint, emis, 0.0f, shR, 0.54f);
+    }
+
+    // 5. Customizable Hero Sprite!
+    {
+        const auto& p = state.player;
+        WeaponClass wc = state.getEquippedWeaponClass();
+        SpriteSlot slot = SpriteSlot::HeroBuster;
+        if (wc == WeaponClass::Katana) slot = SpriteSlot::HeroKatana;
+        else if (wc == WeaponClass::SwordShield) slot = SpriteSlot::HeroShield;
+        else if (wc == WeaponClass::MakoStaff) slot = SpriteSlot::HeroStaff;
+
+        if (hasSprite(slot)) {
+            float buildW = (p.profile.build == 1) ? 0.92f : (p.profile.build == 2 ? 1.08f : 1.0f);
+            float buildH = (p.profile.build == 1) ? 0.96f : (p.profile.build == 2 ? 1.06f : 1.0f);
+            float baseSz = state.inCharacterCreator ? 2.45f : 2.55f;
+
+            bool moving = (p.action == PlayerAction::Moving);
+            float bob = moving ? std::fabs(std::sin(p.animPhase)) * 0.11f : std::sin(t * 2.4f) * 0.02f;
+            Vec3 facing{std::sin(p.yaw), 0.0f, std::cos(p.yaw)};
+            bool flip = state.inCharacterCreator ? false : (dot(facing, camRight) < -0.15f);
+
+            float tilt = 0.0f;
+            if (p.swingTimer > 0.0f) {
+                float k = 1.0f - clampf(p.swingTimer / 0.45f, 0.0f, 1.0f);
+                tilt = std::sin(k * PI) * (flip ? 0.22f : -0.22f);
+            } else if (moving) {
+                tilt = std::sin(p.animPhase) * 0.045f;
+            }
+
+            // Outfit theme armor tint + Lifestream aura rim so Character Creator choices visibly personalize the HD Hero!
+            Vec3 accent = GameState::getOutfitAccent(p.profile.outfitIdx);
+            Vec3 auraCol = GameState::getHairColor(p.profile.hairColorIdx);
+            Vec3 outfitTint = (p.profile.outfitIdx == 0)
+                ? Vec3(1.0f, 1.0f, 1.0f)
+                : lerp(Vec3(1.0f, 1.0f, 1.0f), accent * 0.55f + Vec3(0.58f), 0.36f);
+            Vec3 emis = p.hitFlash > 0.0f ? Vec3(0.9f, 0.22f, 0.20f) : auraCol * 0.07f;
+            if (p.equippedArmor == ItemId::MakoAegisArmor) emis += Vec3(0.04f, 0.14f, 0.16f);
+
+            push(slot, p.pos + Vec3(0, bob, 0), baseSz * buildW, baseSz * buildH, flip, tilt,
+                 outfitTint, emis, 0.0f, 0.80f * buildW, 0.56f);
+        }
+    }
+
+    // Pass A: Soft Ground Contact Shadows (grounds every single sprite into the 3D terrain!)
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+
+    shadowBlobShader_.use();
+    shadowBlobShader_.setMat4("uVP", vpMat_);
+    for (const auto& s : list) {
+        drawContactShadow(s.pos, s.shadowR, s.shadowR * 0.78f, s.shadowOp);
+    }
+
+    // Pass B: Sort all sprites back-to-front by camera distance and draw with 3D PBR lighting + fog!
+    std::sort(list.begin(), list.end(), [](const SpriteDraw& a, const SpriteDraw& b) {
+        return a.distSq > b.distSq;
+    });
+
+    spriteShader_.use();
+    spriteShader_.setMat4("uVP", vpMat_);
+    spriteShader_.setVec3("uCamPos", eye);
+    spriteShader_.setVec3("uCamRight", camRight);
+    spriteShader_.setInt("uSpriteTex", 0);
+
+    GLint locPos = spriteShader_.getLoc("uPointLightPosRad");
+    GLint locCol = spriteShader_.getLoc("uPointLightColInt");
+    float posData[32], colData[32];
+    for (int i = 0; i < 8; ++i) {
+        posData[i * 4 + 0] = frameLights_[i].pos.x;
+        posData[i * 4 + 1] = frameLights_[i].pos.y;
+        posData[i * 4 + 2] = frameLights_[i].pos.z;
+        posData[i * 4 + 3] = frameLights_[i].radius;
+        colData[i * 4 + 0] = frameLights_[i].color.x;
+        colData[i * 4 + 1] = frameLights_[i].color.y;
+        colData[i * 4 + 2] = frameLights_[i].color.z;
+        colData[i * 4 + 3] = frameLights_[i].intensity;
+    }
+    if (locPos >= 0) glUniform4fv(locPos, 8, posData);
+    if (locCol >= 0) glUniform4fv(locCol, 8, colData);
+
+    for (const auto& s : list) {
+        drawPbrSprite(s.slot, s.pos, s.w, s.h, s.flipX, s.tiltZ, s.tint, s.emissive, s.sway, t);
+    }
+
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
 void Renderer::renderSceneGeometry(const GameState& state) {
     renderCitadelStructures(state);
     renderAncientRuins(state);
     renderResourceNodes(state);
-    renderPlayer(state);
+
+    WeaponClass wc = state.getEquippedWeaponClass();
+    SpriteSlot heroSlot = (wc == WeaponClass::Katana) ? SpriteSlot::HeroKatana
+                        : (wc == WeaponClass::SwordShield ? SpriteSlot::HeroShield
+                        : (wc == WeaponClass::MakoStaff ? SpriteSlot::HeroStaff : SpriteSlot::HeroBuster));
+    if (!hasSprite(heroSlot)) {
+        renderPlayer(state);
+    }
+
     for (const auto& npc : state.npcs) renderNpc(npc, state.worldTime);
+
     for (const auto& e : state.enemies) {
-        if (e.alive) renderEnemy(e, state.worldTime);
+        if (!e.alive) continue;
+        SpriteSlot slot = (e.kind == EnemyKind::GuardHound) ? SpriteSlot::EnemyHound
+                        : (e.kind == EnemyKind::MakoSentinel ? SpriteSlot::EnemySentinel
+                        : (e.kind == EnemyKind::AncientMakoGolem ? SpriteSlot::EnemyGolem : SpriteSlot::EnemyScrapper));
+        if (!hasSprite(slot)) renderEnemy(e, state.worldTime);
     }
 }
 
@@ -1041,26 +1449,26 @@ void Renderer::renderCitadelStructures(const GameState& state) {
     MaterialParams roof{MaterialTex::CobbleStone, {0.20f, 0.25f, 0.34f}, {0,0,0}, 0.25f, 0.55f, 2.5f, 0.7f, 0.18f};
     MaterialParams makoGlow{MaterialTex::MakoCrystal, {0.25f, 1.0f, 0.88f}, {0.28f, 1.35f, 1.15f}, 0.2f, 0.2f, 1.0f, 0.6f, 0.5f};
 
-    // 1. CENTRAL MAKO REACTOR FOUNTAIN SPIRE at (0, 0)
-    float baseY = WorldTerrain::getHeight(0.0f, 0.0f);
-    drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.35f, 0}) * Mat4::scale({5.2f, 0.7f, 5.2f}), stone);
-    drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.72f, 0}) * Mat4::scale({4.3f, 0.18f, 4.3f}), makoGlow);
-    drawMesh(cylMesh_, Mat4::translate({0, baseY + 2.6f, 0}) * Mat4::scale({1.7f, 3.8f, 1.7f}), steel);
+    // 1. CENTRAL MAKO REACTOR FOUNTAIN SPIRE at (0, 0) (fallback 3D geometry only if HD sprite not loaded)
+    if (!hasSprite(SpriteSlot::MakoSpire)) {
+        float baseY = WorldTerrain::getHeight(0.0f, 0.0f);
+        drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.35f, 0}) * Mat4::scale({5.2f, 0.7f, 5.2f}), stone);
+        drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.72f, 0}) * Mat4::scale({4.3f, 0.18f, 4.3f}), makoGlow);
+        drawMesh(cylMesh_, Mat4::translate({0, baseY + 2.6f, 0}) * Mat4::scale({1.7f, 3.8f, 1.7f}), steel);
 
-    // Rotating glowing Mako Core Crystal + Twin Midgar Reactor Turbine Rings
-    Mat4 coreM = Mat4::translate({0, baseY + 5.15f + std::sin(t * 2.1f) * 0.22f, 0})
-               * Mat4::rotateY(t * 0.9f)
-               * Mat4::scale({1.35f, 1.65f, 1.35f});
-    drawMesh(crystalMesh_, coreM, makoGlow);
-    drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.3f, 0}) * Mat4::rotateY(t * 0.75f) * Mat4::rotateX(0.35f) * Mat4::scale(1.65f), steel);
-    drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.3f, 0}) * Mat4::rotateY(-t * 1.15f) * Mat4::rotateZ(0.45f) * Mat4::scale(1.22f), makoGlow);
+        Mat4 coreM = Mat4::translate({0, baseY + 5.15f + std::sin(t * 2.1f) * 0.22f, 0})
+                   * Mat4::rotateY(t * 0.9f)
+                   * Mat4::scale({1.35f, 1.65f, 1.35f});
+        drawMesh(crystalMesh_, coreM, makoGlow);
+        drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.3f, 0}) * Mat4::rotateY(t * 0.75f) * Mat4::rotateX(0.35f) * Mat4::scale(1.65f), steel);
+        drawMesh(torusMesh_, Mat4::translate({0, baseY + 5.3f, 0}) * Mat4::rotateY(-t * 1.15f) * Mat4::rotateZ(0.45f) * Mat4::scale(1.22f), makoGlow);
 
-    // 4 Industrial Midgar-style curved reactor buttress struts around the spire
-    for (int i = 0; i < 4; ++i) {
-        float a = float(i) * PI * 0.5f + PI * 0.25f;
-        Vec3 pos = {std::cos(a) * 2.0f, baseY + 2.4f, std::sin(a) * 2.0f};
-        Mat4 m = Mat4::translate(pos) * Mat4::rotateY(-a) * Mat4::rotateZ(0.22f) * Mat4::scale({0.42f, 4.4f, 0.52f});
-        drawMesh(capsuleMesh_, m, steel);
+        for (int i = 0; i < 4; ++i) {
+            float a = float(i) * PI * 0.5f + PI * 0.25f;
+            Vec3 pos = {std::cos(a) * 2.0f, baseY + 2.4f, std::sin(a) * 2.0f};
+            Mat4 m = Mat4::translate(pos) * Mat4::rotateY(-a) * Mat4::rotateZ(0.22f) * Mat4::scale({0.42f, 4.4f, 0.52f});
+            drawMesh(capsuleMesh_, m, steel);
+        }
     }
 
     // 2. CID'S MAKO FORGE (West Town Quarter: -14, -9.5)
@@ -1150,19 +1558,24 @@ void Renderer::renderResourceNodes(const GameState& state) {
             if (r.depleted) {
                 drawMesh(cylMesh_, base * Mat4::translate({0, 0.35f, 0}) * Mat4::scale({0.75f, 0.7f, 0.75f}), bark);
             } else {
-                const auto& canopyMat = (r.type == ResourceType::AetherWillow) ? willowLeaf : oakLeaf;
-                float wind = std::sin(t * 1.4f + r.pos.x * 0.3f) * 0.025f;
-                drawMesh(treeTrunkMesh_, base, bark);
-                drawMesh(treeCanopyMesh_, base * Mat4::rotateZ(wind), canopyMat);
+                SpriteSlot treeSlot = (r.type == ResourceType::AetherWillow) ? SpriteSlot::TreeWillow : SpriteSlot::TreeOak;
+                if (!hasSprite(treeSlot)) {
+                    const auto& canopyMat = (r.type == ResourceType::AetherWillow) ? willowLeaf : oakLeaf;
+                    float wind = std::sin(t * 1.4f + r.pos.x * 0.3f) * 0.025f;
+                    drawMesh(treeTrunkMesh_, base, bark);
+                    drawMesh(treeCanopyMesh_, base * Mat4::rotateZ(wind), canopyMat);
+                }
             }
         } else if (r.type == ResourceType::IronVein || r.type == ResourceType::MithrilVein || r.type == ResourceType::MakoCrystalVein) {
-            drawMesh(boulderMesh_, base * Mat4::scale(1.1f), rock);
-            if (!r.depleted) {
-                const auto& veinMat = (r.type == ResourceType::MakoCrystalVein) ? makoOre
-                                    : (r.type == ResourceType::MithrilVein ? mithrilOre : ironOre);
-                drawMesh(crystalMesh_, base * Mat4::translate({0.2f, 0.7f, 0.1f}) * Mat4::rotateZ(-0.25f) * Mat4::scale(1.1f), veinMat);
-                drawMesh(crystalMesh_, base * Mat4::translate({-0.45f, 0.6f, -0.25f}) * Mat4::rotateZ(0.38f) * Mat4::rotateX(0.2f) * Mat4::scale(0.85f), veinMat);
-                drawMesh(crystalMesh_, base * Mat4::translate({0.05f, 0.55f, -0.5f}) * Mat4::rotateX(-0.35f) * Mat4::scale(0.75f), veinMat);
+            if (r.depleted || !hasSprite(SpriteSlot::MakoCrystal)) {
+                drawMesh(boulderMesh_, base * Mat4::scale(1.1f), rock);
+                if (!r.depleted) {
+                    const auto& veinMat = (r.type == ResourceType::MakoCrystalVein) ? makoOre
+                                        : (r.type == ResourceType::MithrilVein ? mithrilOre : ironOre);
+                    drawMesh(crystalMesh_, base * Mat4::translate({0.2f, 0.7f, 0.1f}) * Mat4::rotateZ(-0.25f) * Mat4::scale(1.1f), veinMat);
+                    drawMesh(crystalMesh_, base * Mat4::translate({-0.45f, 0.6f, -0.25f}) * Mat4::rotateZ(0.38f) * Mat4::rotateX(0.2f) * Mat4::scale(0.85f), veinMat);
+                    drawMesh(crystalMesh_, base * Mat4::translate({0.05f, 0.55f, -0.5f}) * Mat4::rotateX(-0.35f) * Mat4::scale(0.75f), veinMat);
+                }
             }
         } else if (r.type == ResourceType::FishingTrout || r.type == ResourceType::FishingMakoSalmon) {
             float pulse = 0.85f + 0.25f * std::sin(t * 3.0f + float(r.id));
@@ -1321,29 +1734,33 @@ void Renderer::renderPlayer(const GameState& state) {
 // ============================================================================
 
 void Renderer::renderNpc(const Npc& npc, float time) {
-    float bob = std::sin(time * 2.2f + float(npc.id)) * 0.02f;
-    Mat4 root = Mat4::translate(npc.pos + Vec3(0, bob, 0)) * Mat4::rotateY(npc.yaw);
-
-    MaterialParams skin{MaterialTex::White, {0.88f, 0.72f, 0.60f}, {0,0,0}, 0.02f, 0.58f, 1.0f, 0.0f, 0.25f};
-    MaterialParams coat{MaterialTex::TerrainDetail, npc.tunicColor, {0,0,0}, 0.12f, 0.62f, 1.5f, 0.35f, 0.34f};
-    MaterialParams boots{MaterialTex::OrganicBark, {0.18f, 0.15f, 0.14f}, {0,0,0}, 0.12f, 0.68f, 1.0f, 0.4f, 0.18f};
-    MaterialParams hair{MaterialTex::White, npc.id == 2 ? Vec3(0.46f, 0.26f, 0.18f) : (npc.id == 3 ? Vec3(0.84f, 0.86f, 0.90f) : Vec3(0.82f, 0.68f, 0.32f)),
-                        {0,0,0}, 0.12f, 0.46f, 1.0f, 0.0f, 0.35f};
     MaterialParams goldMarker{MaterialTex::White, {1.0f, 0.88f, 0.25f}, {1.2f, 0.92f, 0.18f}, 0.4f, 0.2f, 1.0f, 0.0f, 0.5f};
 
-    drawMesh(capsuleMesh_, root * Mat4::translate({-0.11f, 0.44f, 0}) * Mat4::scale({0.16f, 0.88f, 0.16f}), boots);
-    drawMesh(capsuleMesh_, root * Mat4::translate({ 0.11f, 0.44f, 0}) * Mat4::scale({0.16f, 0.88f, 0.16f}), boots);
-    Mat4 torso = root * Mat4::translate({0, 1.20f, 0});
-    drawMesh(torsoMesh_, torso, coat);
-    drawMesh(capeMesh_, torso * Mat4::rotateX(0.06f), coat);
-    drawMesh(capsuleMesh_, torso * Mat4::translate({-0.26f, -0.02f, 0}) * Mat4::scale({0.13f, 0.56f, 0.13f}), coat);
-    drawMesh(capsuleMesh_, torso * Mat4::translate({ 0.26f, -0.02f, 0}) * Mat4::scale({0.13f, 0.56f, 0.13f}), coat);
-    Mat4 head = torso * Mat4::translate({0, 0.42f, 0});
-    drawMesh(headMesh_, head, skin);
-    int npcHair = (npc.id == 2) ? 1 : (npc.id == 3 ? 2 : 0);
-    drawMesh(hairMeshes_[static_cast<size_t>(npcHair)], head, hair);
+    if (!hasSprite(SpriteSlot::NpcWarden)) {
+        float bob = std::sin(time * 2.2f + float(npc.id)) * 0.02f;
+        Mat4 root = Mat4::translate(npc.pos + Vec3(0, bob, 0)) * Mat4::rotateY(npc.yaw);
 
-    Mat4 qm = Mat4::translate(npc.pos + Vec3(0, 2.25f + std::sin(time * 3.5f + float(npc.id)) * 0.12f, 0))
+        MaterialParams skin{MaterialTex::White, {0.88f, 0.72f, 0.60f}, {0,0,0}, 0.02f, 0.58f, 1.0f, 0.0f, 0.25f};
+        MaterialParams coat{MaterialTex::TerrainDetail, npc.tunicColor, {0,0,0}, 0.12f, 0.62f, 1.5f, 0.35f, 0.34f};
+        MaterialParams boots{MaterialTex::OrganicBark, {0.18f, 0.15f, 0.14f}, {0,0,0}, 0.12f, 0.68f, 1.0f, 0.4f, 0.18f};
+        MaterialParams hair{MaterialTex::White, npc.id == 2 ? Vec3(0.46f, 0.26f, 0.18f) : (npc.id == 3 ? Vec3(0.84f, 0.86f, 0.90f) : Vec3(0.82f, 0.68f, 0.32f)),
+                            {0,0,0}, 0.12f, 0.46f, 1.0f, 0.0f, 0.35f};
+
+        drawMesh(capsuleMesh_, root * Mat4::translate({-0.11f, 0.44f, 0}) * Mat4::scale({0.16f, 0.88f, 0.16f}), boots);
+        drawMesh(capsuleMesh_, root * Mat4::translate({ 0.11f, 0.44f, 0}) * Mat4::scale({0.16f, 0.88f, 0.16f}), boots);
+        Mat4 torso = root * Mat4::translate({0, 1.20f, 0});
+        drawMesh(torsoMesh_, torso, coat);
+        drawMesh(capeMesh_, torso * Mat4::rotateX(0.06f), coat);
+        drawMesh(capsuleMesh_, torso * Mat4::translate({-0.26f, -0.02f, 0}) * Mat4::scale({0.13f, 0.56f, 0.13f}), coat);
+        drawMesh(capsuleMesh_, torso * Mat4::translate({ 0.26f, -0.02f, 0}) * Mat4::scale({0.13f, 0.56f, 0.13f}), coat);
+        Mat4 head = torso * Mat4::translate({0, 0.42f, 0});
+        drawMesh(headMesh_, head, skin);
+        int npcHair = (npc.id == 2) ? 1 : (npc.id == 3 ? 2 : 0);
+        drawMesh(hairMeshes_[static_cast<size_t>(npcHair)], head, hair);
+    }
+
+    float markerY = hasSprite(SpriteSlot::NpcWarden) ? 2.55f : 2.25f;
+    Mat4 qm = Mat4::translate(npc.pos + Vec3(0, markerY + std::sin(time * 3.5f + float(npc.id)) * 0.12f, 0))
             * Mat4::rotateY(time * 2.0f) * Mat4::scale({0.24f, 0.34f, 0.24f});
     drawMesh(crystalMesh_, qm, goldMarker);
 }
