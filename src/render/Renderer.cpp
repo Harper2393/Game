@@ -1,0 +1,1486 @@
+#include "render/Renderer.hpp"
+#include "game/WorldTerrain.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace mr {
+
+// ============================================================================
+// GLSL ES 3.00 Shaders (Cook-Torrance GGX PBR + Shadows + Water + Sky + Bloom)
+// ============================================================================
+
+static const char* PBR_VERT_SRC = R"(#version 300 es
+precision highp float;
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUV;
+layout(location = 3) in vec3 aColor;
+
+uniform mat4 uModel;
+uniform mat4 uVP;
+uniform mat4 uLightVP;
+uniform float uUVScale;
+
+out vec3 vWorldPos;
+out vec3 vNormal;
+out vec2 vUV;
+out vec3 vColor;
+out vec4 vLightSpacePos;
+
+void main() {
+    vec4 wp = uModel * vec4(aPos, 1.0);
+    vWorldPos = wp.xyz;
+    vNormal = normalize(mat3(uModel) * aNormal);
+    vUV = aUV * uUVScale;
+    vColor = aColor;
+    vLightSpacePos = uLightVP * wp;
+    gl_Position = uVP * wp;
+}
+)";
+
+static const char* PBR_FRAG_SRC = R"(#version 300 es
+precision highp float;
+
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUV;
+in vec3 vColor;
+in vec4 vLightSpacePos;
+
+uniform sampler2D uAlbedoMap;
+uniform sampler2D uNormalMap;
+uniform sampler2D uShadowMap;
+
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uTint;
+uniform vec3 uEmissive;
+uniform float uMetallic;
+uniform float uRoughness;
+uniform float uNormalStrength;
+uniform float uRimStrength;
+
+uniform int uPointLightCount;
+uniform vec4 uPointLightPosRad[8];   // xyz = pos, w = radius
+uniform vec4 uPointLightColInt[8];   // rgb = color, w = intensity
+
+out vec4 FragColor;
+
+const float PI = 3.14159265359;
+
+// Cotangent-frame normal perturbation (tangentless normal mapping)
+vec3 perturbNormal(vec3 N, vec3 pos, vec2 uv) {
+    if (uNormalStrength <= 0.01) return N;
+    vec3 mapN = texture(uNormalMap, uv).xyz * 2.0 - 1.0;
+    mapN.xy *= uNormalStrength;
+
+    vec3 dp1 = dFdx(pos);
+    vec3 dp2 = dFdy(pos);
+    vec2 duv1 = dFdx(uv);
+    vec2 duv2 = dFdy(uv);
+
+    vec3 dp2perp = cross(dp2, N);
+    vec3 dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-6);
+    mat3 TBN = mat3(T * invmax, B * invmax, N);
+    return normalize(TBN * mapN);
+}
+
+float distributionGGX(vec3 N, vec3 H, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float NdotH = max(dot(N, H), 0.0);
+    float denom = (NdotH * NdotH * (a2 - 1.0) + 1.0);
+    return a2 / max(PI * denom * denom, 1e-5);
+}
+
+float geometrySchlickGGX(float NdotV, float roughness) {
+    float r = roughness + 1.0;
+    float k = (r * r) / 8.0;
+    return NdotV / max(NdotV * (1.0 - k) + k, 1e-5);
+}
+
+float geometrySmith(vec3 N, vec3 V, vec3 L, float roughness) {
+    return geometrySchlickGGX(max(dot(N, V), 0.0), roughness) *
+           geometrySchlickGGX(max(dot(N, L), 0.0), roughness);
+}
+
+vec3 fresnelSchlick(float cosTheta, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+vec3 evalCookTorrance(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo, float metallic, float roughness, vec3 F0) {
+    vec3 H = normalize(V + L);
+    float NdotL = max(dot(N, L), 0.0);
+    if (NdotL <= 0.0) return vec3(0.0);
+    float NdotV = max(dot(N, V), 0.001);
+
+    float D = distributionGGX(N, H, roughness);
+    float G = geometrySmith(N, V, L, roughness);
+    vec3 F = fresnelSchlick(max(dot(H, V), 0.0), F0);
+
+    vec3 spec = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
+    vec3 kD = (vec3(1.0) - F) * (1.0 - metallic);
+    return (kD * albedo / PI + spec) * radiance * NdotL;
+}
+
+float calcShadow(vec4 lightSpacePos, vec3 N, vec3 L) {
+    vec3 proj = lightSpacePos.xyz / lightSpacePos.w;
+    proj = proj * 0.5 + 0.5;
+    if (proj.z > 0.999 || proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99) {
+        return 1.0;
+    }
+    float bias = max(0.0038 * (1.0 - dot(N, L)), 0.0012);
+    vec2 texel = vec2(1.0 / 1024.0);
+    float lit = 0.0;
+    for (int x = -1; x <= 1; ++x) {
+        for (int y = -1; y <= 1; ++y) {
+            float d = texture(uShadowMap, proj.xy + vec2(float(x), float(y)) * texel).r;
+            lit += (proj.z - bias <= d) ? 1.0 : 0.0;
+        }
+    }
+    return lit / 9.0;
+}
+
+void main() {
+    vec3 texAlb = texture(uAlbedoMap, vUV).rgb;
+    vec3 albedo = pow(clamp(texAlb * vColor * uTint, 0.001, 1.0), vec3(2.2));
+
+    vec3 N = perturbNormal(normalize(vNormal), vWorldPos, vUV);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    float roughness = clamp(uRoughness, 0.08, 0.98);
+    float metallic = clamp(uMetallic, 0.0, 1.0);
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+
+    // Directional Sun Key Light + 3x3 PCF Dynamic Shadow
+    vec3 Lsun = normalize(uSunDir);
+    float shadow = calcShadow(vLightSpacePos, N, Lsun);
+    vec3 Lo = evalCookTorrance(N, V, Lsun, uSunColor, albedo, metallic, roughness, F0) * (0.18 + 0.82 * shadow);
+
+    // Dynamic Colored Point Lights (Mako Spire, Forge, Campfire, Crystals, Spells!)
+    for (int i = 0; i < 8; ++i) {
+        if (i >= uPointLightCount) break;
+        vec3 lpos = uPointLightPosRad[i].xyz;
+        float rad = uPointLightPosRad[i].w;
+        vec3 diff = lpos - vWorldPos;
+        float dist = length(diff);
+        if (dist < rad) {
+            vec3 Lp = diff / max(dist, 0.001);
+            float att = clamp(1.0 - dist / rad, 0.0, 1.0);
+            att = att * att;
+            vec3 radiance = uPointLightColInt[i].rgb * uPointLightColInt[i].w * att;
+            Lo += evalCookTorrance(N, V, Lp, radiance, albedo, metallic, roughness, F0);
+        }
+    }
+
+    // FF7 Remake Moody Twilight Hemisphere IBL + Specular Environment Reflection
+    float hemi = N.y * 0.5 + 0.5;
+    vec3 skyAmb = vec3(0.14, 0.24, 0.38);     // Midgar twilight blue-teal sky
+    vec3 groundAmb = vec3(0.07, 0.08, 0.11);  // Cool dark stone bounce
+    vec3 ambient = mix(groundAmb, skyAmb, hemi) * albedo * (1.0 - metallic * 0.65);
+
+    // Environment metallic reflection approximation
+    vec3 R = reflect(-V, N);
+    float rHemi = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 envCol = mix(vec3(0.06, 0.12, 0.16), vec3(0.26, 0.45, 0.62), rHemi);
+    vec3 Fenv = fresnelSchlick(max(dot(N, V), 0.0), F0);
+    ambient += envCol * Fenv * (1.0 - roughness) * 0.65;
+
+    // FF7 Remake Character / Edge Cyan-Amber Rim Light
+    float fres = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+    vec3 rim = vec3(0.24, 0.72, 0.88) * fres * uRimStrength;
+
+    vec3 color = ambient + Lo + rim + uEmissive;
+
+    // Atmospheric Distance & Height Fog (FF7 Remake atmospheric depth)
+    float camDist = length(uCamPos - vWorldPos);
+    float fogFactor = clamp((camDist - 24.0) / 86.0, 0.0, 0.88);
+    float heightMist = clamp((1.5 - vWorldPos.y) * 0.12, 0.0, 0.28) * clamp(camDist / 45.0, 0.0, 1.0);
+    vec3 fogCol = vec3(0.055, 0.095, 0.155);
+    color = mix(color, fogCol, clamp(fogFactor + heightMist, 0.0, 0.90));
+
+    // Softly compress into [0..1] preserving HDR headroom for bloom pass
+    FragColor = vec4(color / (color + vec3(0.85)), 1.0);
+}
+)";
+
+static const char* SHADOW_VERT_SRC = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+uniform mat4 uModel;
+uniform mat4 uLightVP;
+void main() {
+    gl_Position = uLightVP * uModel * vec4(aPos, 1.0);
+}
+)";
+
+static const char* SHADOW_FRAG_SRC = R"(#version 300 es
+precision highp float;
+void main() {}
+)";
+
+static const char* SKY_VERT_SRC = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+out vec2 vNDC;
+void main() {
+    vNDC = aPos.xy;
+    gl_Position = vec4(aPos.xy, 0.999, 1.0);
+}
+)";
+
+static const char* SKY_FRAG_SRC = R"(#version 300 es
+precision highp float;
+in vec2 vNDC;
+uniform mat4 uInvVP;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform float uTime;
+out vec4 FragColor;
+
+float hash2(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x),
+               mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
+}
+
+void main() {
+    vec4 farPt = uInvVP * vec4(vNDC, 1.0, 1.0);
+    vec3 dir = normalize(farPt.xyz / farPt.w - uCamPos);
+    float y = clamp(dir.y, -0.2, 1.0);
+
+    // FF7 Remake Moody Dusk-to-Midgar-Teal Sky Gradient
+    vec3 zenith = vec3(0.03, 0.06, 0.14);
+    vec3 midSky = vec3(0.08, 0.16, 0.28);
+    vec3 horizon = vec3(0.18, 0.25, 0.34);
+    vec3 sunsetTint = vec3(0.42, 0.24, 0.18);
+
+    vec3 col = mix(horizon, midSky, smoothstep(-0.02, 0.26, y));
+    col = mix(col, zenith, smoothstep(0.22, 0.78, y));
+
+    vec3 sunD = normalize(uSunDir);
+    float sunDot = max(dot(dir, sunD), 0.0);
+    col += sunsetTint * pow(sunDot, 3.0) * (1.0 - smoothstep(0.0, 0.45, y));
+    col += vec3(1.0, 0.82, 0.55) * pow(sunDot, 220.0) * 1.4;
+    col += vec3(0.14, 0.56, 0.52) * (1.0 - smoothstep(-0.05, 0.22, y)) * 0.25; // Mako horizon aurora
+
+    // Drifting high twilight clouds
+    if (dir.y > 0.02) {
+        vec2 cuv = dir.xz / (dir.y + 0.18) * 1.4 + vec2(uTime * 0.012, uTime * 0.005);
+        float c = noise2(cuv) * 0.6 + noise2(cuv * 2.3) * 0.4;
+        float cloudMask = smoothstep(0.48, 0.78, c) * smoothstep(0.02, 0.18, dir.y);
+        vec3 cloudCol = mix(vec3(0.16, 0.24, 0.35), vec3(0.55, 0.40, 0.34), pow(sunDot, 2.0));
+        col = mix(col, cloudCol, cloudMask * 0.52);
+    }
+
+    // Subtle stars near zenith
+    if (dir.y > 0.25) {
+        vec2 suv = floor(dir.xz / max(dir.y, 0.2) * 140.0);
+        float st = hash2(suv);
+        if (st > 0.9965) {
+            col += vec3(0.55, 0.85, 1.0) * smoothstep(0.25, 0.6, dir.y) * (0.6 + 0.4 * sin(uTime * 2.5 + st * 90.0));
+        }
+    }
+
+    FragColor = vec4(col / (col + vec3(0.85)), 1.0);
+}
+)";
+
+static const char* WATER_VERT_SRC = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUV;
+layout(location = 3) in vec3 aColor;
+
+uniform mat4 uVP;
+uniform float uTime;
+
+out vec3 vWorldPos;
+out vec2 vUV;
+
+void main() {
+    vec3 p = aPos;
+    p.y += sin(p.x * 0.75 + uTime * 1.8) * 0.045 + cos(p.z * 0.65 - uTime * 1.4) * 0.04;
+    vWorldPos = p;
+    vUV = aUV;
+    gl_Position = uVP * vec4(p, 1.0);
+}
+)";
+
+static const char* WATER_FRAG_SRC = R"(#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+in vec2 vUV;
+
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform float uTime;
+
+out vec4 FragColor;
+
+void main() {
+    vec3 V = normalize(uCamPos - vWorldPos);
+    float w1 = sin(vWorldPos.x * 2.4 + uTime * 2.2) * cos(vWorldPos.z * 2.1 - uTime * 1.7);
+    float w2 = sin(vWorldPos.x * 5.2 - vWorldPos.z * 4.3 + uTime * 3.1);
+    vec3 N = normalize(vec3(w1 * 0.08 + w2 * 0.04, 1.0, w2 * 0.06 - w1 * 0.05));
+
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
+    vec3 deepCol = vec3(0.03, 0.16, 0.24);
+    vec3 makoTint = vec3(0.08, 0.56, 0.58);
+    vec3 skyRefl = vec3(0.22, 0.38, 0.55);
+
+    vec3 L = normalize(uSunDir);
+    vec3 H = normalize(V + L);
+    float spec = pow(max(dot(N, H), 0.0), 96.0);
+
+    vec3 col = mix(deepCol, makoTint, 0.35 + 0.25 * w1);
+    col = mix(col, skyRefl, clamp(fresnel * 0.85, 0.0, 0.88));
+    col += vec3(1.0, 0.88, 0.65) * spec * 1.25;
+
+    // Distance fog
+    float camDist = length(uCamPos - vWorldPos);
+    float fog = clamp((camDist - 24.0) / 86.0, 0.0, 0.88);
+    col = mix(col, vec3(0.055, 0.095, 0.155), fog);
+
+    FragColor = vec4(col / (col + vec3(0.85)), 0.86);
+}
+)";
+
+static const char* VFX_VERT_SRC = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUV;
+layout(location = 3) in vec3 aColor;
+uniform mat4 uModel;
+uniform mat4 uVP;
+out vec2 vUV;
+out vec3 vColor;
+void main() {
+    vUV = aUV;
+    vColor = aColor;
+    gl_Position = uVP * uModel * vec4(aPos, 1.0);
+}
+)";
+
+static const char* VFX_FRAG_SRC = R"(#version 300 es
+precision highp float;
+in vec2 vUV;
+in vec3 vColor;
+uniform vec4 uColorAlpha;
+out vec4 FragColor;
+void main() {
+    vec3 c = vColor * uColorAlpha.rgb;
+    FragColor = vec4(c, uColorAlpha.a);
+}
+)";
+
+static const char* QUAD_VERT_SRC = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 2) in vec2 aUV;
+out vec2 vUV;
+void main() {
+    vUV = aUV;
+    gl_Position = vec4(aPos.xy, 0.0, 1.0);
+}
+)";
+
+static const char* BLOOM_EXTRACT_FRAG_SRC = R"(#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uSceneTex;
+out vec4 FragColor;
+void main() {
+    vec3 c = texture(uSceneTex, vUV).rgb;
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float soft = smoothstep(0.56, 0.92, lum);
+    FragColor = vec4(c * soft, 1.0);
+}
+)";
+
+static const char* BLUR_FRAG_SRC = R"(#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+out vec4 FragColor;
+void main() {
+    vec3 sum = texture(uTex, vUV).rgb * 0.227027;
+    vec2 o1 = uDir * 1.384615;
+    vec2 o2 = uDir * 3.230769;
+    sum += texture(uTex, vUV + o1).rgb * 0.316216;
+    sum += texture(uTex, vUV - o1).rgb * 0.316216;
+    sum += texture(uTex, vUV + o2).rgb * 0.070270;
+    sum += texture(uTex, vUV - o2).rgb * 0.070270;
+    FragColor = vec4(sum, 1.0);
+}
+)";
+
+static const char* COMPOSITE_FRAG_SRC = R"(#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uSceneTex;
+uniform sampler2D uBloomTex;
+out vec4 FragColor;
+
+// ACES Filmic Tone Mapping
+vec3 acesFilm(vec3 x) {
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main() {
+    vec3 scene = texture(uSceneTex, vUV).rgb;
+    vec3 bloom = texture(uBloomTex, vUV).rgb;
+    // Unpack gentle filmic radiance + add Mako/Spell bloom
+    vec3 col = scene * 1.28 + bloom * 0.72;
+    col = acesFilm(col);
+
+    // Subtle FF7 Remake cinematic vignette
+    vec2 vig = vUV * 2.0 - 1.0;
+    float v = 1.0 - dot(vig, vig) * 0.16;
+    col *= clamp(v, 0.72, 1.0);
+
+    // Gamma encode sRGB
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+    FragColor = vec4(col, 1.0);
+}
+)";
+
+// ============================================================================
+// Camera Helpers
+// ============================================================================
+
+Vec3 Camera::eyePos() const {
+    float cp = std::cos(pitch);
+    float sp = std::sin(pitch);
+    float sy = std::sin(yaw);
+    float cy = std::cos(yaw);
+    return target + Vec3(sy * cp * distance, sp * distance, cy * cp * distance);
+}
+
+Mat4 Camera::viewMatrix() const {
+    return Mat4::lookAt(eyePos(), target, {0.0f, 1.0f, 0.0f});
+}
+
+Mat4 Camera::projMatrix(float aspect) const {
+    return Mat4::perspective(fovDeg * DEG2RAD, std::max(0.2f, aspect), 0.25f, 220.0f);
+}
+
+// ============================================================================
+// Renderer Lifecycle
+// ============================================================================
+
+Renderer::~Renderer() {
+    destroy();
+}
+
+bool Renderer::init(int width, int height) {
+    width_ = std::max(1, width);
+    height_ = std::max(1, height);
+
+    if (!initShaders()) return false;
+    textures_.init();
+
+    terrainMesh_     = MeshFactory::createTerrain(120);
+    waterMesh_       = MeshFactory::createWaterPlane(36);
+    boxMesh_         = MeshFactory::createBox(1.0f, 1.0f, 1.0f);
+    cylMesh_         = MeshFactory::createCylinder(0.5f, 0.5f, 1.0f, 14);
+    coneMesh_        = MeshFactory::createCylinder(0.55f, 0.02f, 1.0f, 12);
+    sphereMesh_      = MeshFactory::createSphere(0.5f, 10, 16);
+    crystalMesh_     = MeshFactory::createCrystalShard(0.45f, 1.5f);
+    ringMesh_        = MeshFactory::createRing(0.78f, 1.0f, 32);
+    slashMesh_       = MeshFactory::createSlashCrescent(0.55f, 1.85f, 2.35f, 20);
+    busterSwordMesh_ = MeshFactory::createBusterSword();
+    spikyHairMesh_   = MeshFactory::createSpikyHeroHair();
+    quadMesh_        = MeshFactory::createFullscreenQuad();
+
+    initShadowMap();
+    initPostProcess(width_, height_);
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    return true;
+}
+
+bool Renderer::initShaders() {
+    bool ok = true;
+    ok &= pbrShader_.compile(PBR_VERT_SRC, PBR_FRAG_SRC, "pbr");
+    ok &= shadowShader_.compile(SHADOW_VERT_SRC, SHADOW_FRAG_SRC, "shadow");
+    ok &= skyShader_.compile(SKY_VERT_SRC, SKY_FRAG_SRC, "sky");
+    ok &= waterShader_.compile(WATER_VERT_SRC, WATER_FRAG_SRC, "water");
+    ok &= vfxShader_.compile(VFX_VERT_SRC, VFX_FRAG_SRC, "vfx");
+    ok &= bloomExtractShader_.compile(QUAD_VERT_SRC, BLOOM_EXTRACT_FRAG_SRC, "bloom_extract");
+    ok &= blurShader_.compile(QUAD_VERT_SRC, BLUR_FRAG_SRC, "blur");
+    ok &= compositeShader_.compile(QUAD_VERT_SRC, COMPOSITE_FRAG_SRC, "composite");
+    return ok;
+}
+
+bool Renderer::initShadowMap() {
+    glGenFramebuffers(1, &shadowFbo_);
+    glGenTextures(1, &shadowTex_);
+    glBindTexture(GL_TEXTURE_2D, shadowTex_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SHADOW_RES, SHADOW_RES, 0,
+                 GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowTex_, 0);
+    GLenum none = GL_NONE;
+    glDrawBuffers(1, &none);
+    glReadBuffer(GL_NONE);
+    bool ok = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!ok) {
+        MR_ERR("Shadow FBO incomplete; shadows disabled.");
+    }
+    return ok;
+}
+
+void Renderer::destroyPostProcess() {
+    if (sceneDepthRbo_) glDeleteRenderbuffers(1, &sceneDepthRbo_);
+    if (sceneColorTex_) glDeleteTextures(1, &sceneColorTex_);
+    if (sceneFbo_) glDeleteFramebuffers(1, &sceneFbo_);
+    for (int i = 0; i < 2; ++i) {
+        if (bloomTex_[i]) glDeleteTextures(1, &bloomTex_[i]);
+        if (bloomFbo_[i]) glDeleteFramebuffers(1, &bloomFbo_[i]);
+        bloomTex_[i] = 0;
+        bloomFbo_[i] = 0;
+    }
+    sceneDepthRbo_ = sceneColorTex_ = sceneFbo_ = 0;
+    postProcessReady_ = false;
+}
+
+void Renderer::initPostProcess(int w, int h) {
+    destroyPostProcess();
+    w = std::max(1, w);
+    h = std::max(1, h);
+
+    // Main Scene FBO
+    glGenFramebuffers(1, &sceneFbo_);
+    glGenTextures(1, &sceneColorTex_);
+    glBindTexture(GL_TEXTURE_2D, sceneColorTex_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    glGenRenderbuffers(1, &sceneDepthRbo_);
+    glBindRenderbuffer(GL_RENDERBUFFER, sceneDepthRbo_);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, sceneFbo_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneColorTex_, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sceneDepthRbo_);
+    bool ok = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+
+    // Half-res Bloom ping-pong FBOs
+    bloomW_ = std::max(1, w / 2);
+    bloomH_ = std::max(1, h / 2);
+    for (int i = 0; i < 2; ++i) {
+        glGenFramebuffers(1, &bloomFbo_[i]);
+        glGenTextures(1, &bloomTex_[i]);
+        glBindTexture(GL_TEXTURE_2D, bloomTex_[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, bloomW_, bloomH_, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, bloomFbo_[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bloomTex_[i], 0);
+        ok &= (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    postProcessReady_ = ok;
+}
+
+void Renderer::resize(int width, int height) {
+    width_ = std::max(1, width);
+    height_ = std::max(1, height);
+    initPostProcess(width_, height_);
+}
+
+void Renderer::destroy() {
+    destroyPostProcess();
+    if (shadowTex_) glDeleteTextures(1, &shadowTex_);
+    if (shadowFbo_) glDeleteFramebuffers(1, &shadowFbo_);
+    shadowTex_ = shadowFbo_ = 0;
+    textures_.destroy();
+}
+
+void Renderer::orbitCamera(float deltaYaw, float deltaPitch) {
+    cam_.yaw += deltaYaw;
+    cam_.pitch = clampf(cam_.pitch + deltaPitch, 0.16f, 1.18f);
+}
+
+void Renderer::zoomCamera(float deltaDist) {
+    cam_.distance = clampf(cam_.distance + deltaDist, 5.5f, 24.0f);
+}
+
+void Renderer::updateCamera(const GameState& state, float dt) {
+    Vec3 desired = state.player.pos + Vec3(0.0f, 1.55f, 0.0f);
+    cam_.target = lerp(cam_.target, desired, std::min(1.0f, dt * 8.5f));
+
+    // Subtle dramatic zoom during Limit Break Cross-Slash!
+    float targetFov = (state.limitCinematicTimer > 0.0f) ? 39.0f : 48.0f;
+    cam_.fovDeg = lerpf(cam_.fovDeg, targetFov, std::min(1.0f, dt * 6.0f));
+    if (state.limitCinematicTimer > 0.0f) {
+        cam_.yaw += dt * 0.85f;
+    }
+
+    // Apply camera shake offset cleanly when computing viewMat_
+    Vec3 shake{0, 0, 0};
+    if (state.cameraShake > 0.01f) {
+        float s = state.cameraShake * 0.22f;
+        shake = {
+            std::sin(state.worldTime * 47.0f) * s,
+            std::cos(state.worldTime * 53.0f) * s * 0.7f,
+            std::sin(state.worldTime * 39.0f) * s
+        };
+    }
+
+    float aspect = float(width_) / float(std::max(1, height_));
+    viewMat_ = Mat4::lookAt(cam_.eyePos() + shake, cam_.target + shake * 0.5f, {0, 1, 0});
+    projMat_ = cam_.projMatrix(aspect);
+    vpMat_ = projMat_ * viewMat_;
+}
+
+bool Renderer::screenToWorld(float sx, float sy, Vec3& outWorld) const {
+    float ndcX = (2.0f * sx) / float(std::max(1, width_)) - 1.0f;
+    float ndcY = 1.0f - (2.0f * sy) / float(std::max(1, height_));
+
+    Mat4 invVP = Mat4::inverse(vpMat_);
+    Vec3 nearPt = invVP.transformPoint({ndcX, ndcY, -1.0f});
+    Vec3 farPt  = invVP.transformPoint({ndcX, ndcY,  1.0f});
+    Vec3 rayDir = (farPt - nearPt).normalized();
+
+    // Raymarch against procedural heightmap (fast, exact on hilly terrain!)
+    float t = 0.5f;
+    float prevDiff = nearPt.y - WorldTerrain::getHeight(nearPt.x, nearPt.z);
+    for (int i = 0; i < 90; ++i) {
+        Vec3 p = nearPt + rayDir * t;
+        float h = std::max(WorldTerrain::getHeight(p.x, p.z), WorldTerrain::WATER_LEVEL);
+        float diff = p.y - h;
+        if (diff <= 0.0f && prevDiff >= 0.0f) {
+            // Binary refine
+            float lo = t - 1.1f, hi = t;
+            for (int k = 0; k < 6; ++k) {
+                float mid = 0.5f * (lo + hi);
+                Vec3 mp = nearPt + rayDir * mid;
+                float mh = std::max(WorldTerrain::getHeight(mp.x, mp.z), WorldTerrain::WATER_LEVEL);
+                if (mp.y - mh > 0.0f) lo = mid; else hi = mid;
+            }
+            outWorld = nearPt + rayDir * hi;
+            return true;
+        }
+        prevDiff = diff;
+        t += 1.1f;
+        if (t > 120.0f) break;
+    }
+    return false;
+}
+
+bool Renderer::projectToScreen(const Vec3& worldPos, Vec2& outScreen) const {
+    Vec4 clip = vpMat_ * Vec4(worldPos, 1.0f);
+    if (clip.w <= 0.01f) return false;
+    float nx = clip.x / clip.w;
+    float ny = clip.y / clip.w;
+    if (nx < -1.1f || nx > 1.1f || ny < -1.1f || ny > 1.1f) return false;
+    outScreen.x = (nx * 0.5f + 0.5f) * float(width_);
+    outScreen.y = (0.5f - ny * 0.5f) * float(height_);
+    return true;
+}
+
+// ============================================================================
+// Dynamic Point Lights Gathering
+// ============================================================================
+
+void Renderer::gatherPointLights(const GameState& state, PointLight outLights[8]) {
+    float t = state.worldTime;
+    int n = 0;
+
+    // 0. Central Aetherbrook Mako Reactor Fountain (vivid emerald-cyan pulse!)
+    float makoPulse = 0.88f + 0.16f * std::sin(t * 2.6f);
+    outLights[n++] = {{0.0f, 3.6f, 0.0f}, {0.14f, 1.0f, 0.84f}, 5.5f * makoPulse, 24.0f};
+
+    // 1. Cooking Campfire (warm flickering firelight)
+    float fireFlicker = 0.84f + 0.18f * std::sin(t * 11.3f) + 0.10f * std::cos(t * 19.7f);
+    outLights[n++] = {{9.5f, 1.4f, -3.5f}, {1.0f, 0.48f, 0.14f}, 4.8f * fireFlicker, 15.0f};
+
+    // 2. Cid's Mako Forge Anvil & Furnace
+    outLights[n++] = {{-10.8f, 1.9f, -4.5f}, {1.0f, 0.55f, 0.18f}, 3.6f, 13.0f};
+
+    // 3. Ancient Mako Ruins Northern Core (or Ancient Golem reactor core!)
+    Vec3 golemPos = {0.0f, 4.2f, -45.0f};
+    for (const auto& e : state.enemies) {
+        if (e.isBoss && e.alive) { golemPos = e.pos + Vec3(0, 2.6f, 0); break; }
+    }
+    outLights[n++] = {golemPos, {0.18f, 0.98f, 0.78f}, 6.2f * makoPulse, 24.0f};
+
+    // 4. Nearest glowing Mako Crystal Vein
+    float bestDist = 999.0f;
+    Vec3 nearestMako = {17.0f, 2.0f, -15.0f};
+    for (const auto& r : state.resources) {
+        if (!r.depleted && r.type == ResourceType::MakoCrystalVein) {
+            float d = distXZ(state.player.pos, r.pos);
+            if (d < bestDist) { bestDist = d; nearestMako = r.pos + Vec3(0, 1.6f, 0); }
+        }
+    }
+    outLights[n++] = {nearestMako, {0.15f, 0.95f, 0.82f}, 3.4f, 14.0f};
+
+    // 5. Player Buster Blade / Mako Aura rim light
+    Vec3 playerGlow = (state.player.equippedWeapon == ItemId::MakoBusterBlade)
+                          ? Vec3(0.18f, 0.96f, 0.88f)
+                          : Vec3(0.28f, 0.65f, 0.92f);
+    outLights[n++] = {state.player.pos + Vec3(0, 1.5f, 0), playerGlow, 1.45f, 7.5f};
+
+    // 6-7. Dynamic active Spell / VFX explosion lights!
+    for (const auto& v : state.vfxEvents) {
+        if (n >= 8) break;
+        float k = clampf(v.age / std::max(0.01f, v.duration), 0.0f, 1.0f);
+        Vec3 pos = lerp(v.startPos, v.endPos, k);
+        float inten = (1.0f - k) * 7.5f;
+        outLights[n++] = {pos, v.color, inten, 16.0f};
+    }
+    while (n < 8) {
+        outLights[n++] = {{0, -100, 0}, {0, 0, 0}, 0.0f, 1.0f};
+    }
+}
+
+// ============================================================================
+// Core Render Entrypoint
+// ============================================================================
+
+void Renderer::drawMesh(const Mesh& mesh, const Mat4& model, const MaterialParams& mat) {
+    if (shadowPass_) {
+        shadowShader_.setMat4("uModel", model);
+        mesh.draw();
+        return;
+    }
+
+    pbrShader_.setMat4("uModel", model);
+    pbrShader_.setVec3("uTint", mat.tint);
+    pbrShader_.setVec3("uEmissive", mat.emissive);
+    pbrShader_.setFloat("uMetallic", mat.metallic);
+    pbrShader_.setFloat("uRoughness", mat.roughness);
+    pbrShader_.setFloat("uUVScale", mat.uvScale);
+    pbrShader_.setFloat("uNormalStrength", mat.normalStrength);
+    pbrShader_.setFloat("uRimStrength", mat.rimStrength);
+
+    const auto& tp = textures_.get(mat.tex);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tp.albedo);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, tp.normal);
+
+    mesh.draw();
+}
+
+void Renderer::render(const GameState& state) {
+    Vec3 sunDir = Vec3(0.55f, 0.52f, 0.65f).normalized();
+    Vec3 sunColor = Vec3(2.35f, 1.88f, 1.48f); // Dramatic FF7 Remake golden-dusk key sun
+
+    // Light orthographic projection centered around player for crisp nearby shadows!
+    Vec3 snapCenter = {
+        std::floor(state.player.pos.x * 2.0f) * 0.5f,
+        state.player.pos.y,
+        std::floor(state.player.pos.z * 2.0f) * 0.5f
+    };
+    Mat4 lightView = Mat4::lookAt(snapCenter + sunDir * 42.0f, snapCenter, {0, 1, 0});
+    Mat4 lightProj = Mat4::ortho(-34.0f, 34.0f, -34.0f, 34.0f, 4.0f, 95.0f);
+    lightVP_ = lightProj * lightView;
+
+    // ------------------------------------------------------------------------
+    // PASS 1: Real-time Directional Shadow Map
+    // ------------------------------------------------------------------------
+    if (shadowFbo_) {
+        shadowPass_ = true;
+        glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
+        glViewport(0, 0, SHADOW_RES, SHADOW_RES);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glCullFace(GL_FRONT); // Reduces shadow acne on thin meshes
+
+        shadowShader_.use();
+        shadowShader_.setMat4("uLightVP", lightVP_);
+        renderSceneGeometry(state);
+
+        glCullFace(GL_BACK);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        shadowPass_ = false;
+    }
+
+    // ------------------------------------------------------------------------
+    // PASS 2: Main PBR Scene Pass (into offscreen FBO if bloom ready)
+    // ------------------------------------------------------------------------
+    glBindFramebuffer(GL_FRAMEBUFFER, postProcessReady_ ? sceneFbo_ : 0);
+    glViewport(0, 0, width_, height_);
+    glClearColor(0.04f, 0.07f, 0.12f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    // 2a. Atmospheric Sky Dome
+    renderSky(state);
+
+    // 2b. PBR Opaque World, Architecture, Resources, Characters, Boss
+    pbrShader_.use();
+    pbrShader_.setMat4("uVP", vpMat_);
+    pbrShader_.setMat4("uLightVP", lightVP_);
+    pbrShader_.setVec3("uCamPos", cam_.eyePos());
+    pbrShader_.setVec3("uSunDir", sunDir);
+    pbrShader_.setVec3("uSunColor", sunColor);
+    pbrShader_.setInt("uAlbedoMap", 0);
+    pbrShader_.setInt("uNormalMap", 1);
+    pbrShader_.setInt("uShadowMap", 2);
+
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, shadowTex_);
+
+    PointLight lights[8];
+    gatherPointLights(state, lights);
+    pbrShader_.setInt("uPointLightCount", 8);
+    GLint locPos = pbrShader_.getLoc("uPointLightPosRad");
+    GLint locCol = pbrShader_.getLoc("uPointLightColInt");
+    float posData[32], colData[32];
+    for (int i = 0; i < 8; ++i) {
+        posData[i * 4 + 0] = lights[i].pos.x;
+        posData[i * 4 + 1] = lights[i].pos.y;
+        posData[i * 4 + 2] = lights[i].pos.z;
+        posData[i * 4 + 3] = lights[i].radius;
+        colData[i * 4 + 0] = lights[i].color.x;
+        colData[i * 4 + 1] = lights[i].color.y;
+        colData[i * 4 + 2] = lights[i].color.z;
+        colData[i * 4 + 3] = lights[i].intensity;
+    }
+    if (locPos >= 0) glUniform4fv(locPos, 8, posData);
+    if (locCol >= 0) glUniform4fv(locCol, 8, colData);
+
+    // Terrain
+    MaterialParams terrainMat;
+    terrainMat.tex = MaterialTex::TerrainDetail;
+    terrainMat.roughness = 0.86f;
+    terrainMat.metallic = 0.04f;
+    terrainMat.normalStrength = 0.85f;
+    terrainMat.rimStrength = 0.05f;
+    drawMesh(terrainMesh_, Mat4::identity(), terrainMat);
+
+    renderSceneGeometry(state);
+
+    // 2c. Luminous River Water
+    renderWater(state);
+
+    // 2d. Additive/Alpha VFX, Spells, Sword Slashes, Target Reticles & Lifestream Motes
+    renderVfxAndMotes(state);
+
+    // ------------------------------------------------------------------------
+    // PASS 3 & 4: Half-Res Bloom + ACES Filmic Composite
+    // ------------------------------------------------------------------------
+    if (postProcessReady_) {
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+
+        // Extract bright emissive areas
+        glBindFramebuffer(GL_FRAMEBUFFER, bloomFbo_[0]);
+        glViewport(0, 0, bloomW_, bloomH_);
+        bloomExtractShader_.use();
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, sceneColorTex_);
+        bloomExtractShader_.setInt("uSceneTex", 0);
+        quadMesh_.draw();
+
+        // Horizontal Gaussian blur
+        glBindFramebuffer(GL_FRAMEBUFFER, bloomFbo_[1]);
+        blurShader_.use();
+        glBindTexture(GL_TEXTURE_2D, bloomTex_[0]);
+        blurShader_.setInt("uTex", 0);
+        blurShader_.setVec2("uDir", {1.35f / float(bloomW_), 0.0f});
+        quadMesh_.draw();
+
+        // Vertical Gaussian blur
+        glBindFramebuffer(GL_FRAMEBUFFER, bloomFbo_[0]);
+        glBindTexture(GL_TEXTURE_2D, bloomTex_[1]);
+        blurShader_.setVec2("uDir", {0.0f, 1.35f / float(bloomH_)});
+        quadMesh_.draw();
+
+        // Final Composite to screen
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, width_, height_);
+        compositeShader_.use();
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, sceneColorTex_);
+        compositeShader_.setInt("uSceneTex", 0);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, bloomTex_[0]);
+        compositeShader_.setInt("uBloomTex", 1);
+        quadMesh_.draw();
+
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_CULL_FACE);
+    }
+
+    // Project 3D floating damage & XP drops to 2D screen coordinates for HUD overlay
+    projectedFloating_.clear();
+    for (const auto& fe : state.floatingEvents) {
+        Vec2 sp;
+        if (projectToScreen(fe.worldPos, sp)) {
+            ProjectedLabel pl;
+            pl.screenPos = sp;
+            pl.text = fe.text;
+            pl.color = fe.color;
+            pl.alpha = clampf(1.0f - (fe.age / fe.lifetime), 0.0f, 1.0f);
+            pl.isBig = fe.isBig;
+            projectedFloating_.push_back(pl);
+        }
+    }
+}
+
+void Renderer::renderSky(const GameState& state) {
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    skyShader_.use();
+    skyShader_.setMat4("uInvVP", Mat4::inverse(vpMat_));
+    skyShader_.setVec3("uCamPos", cam_.eyePos());
+    skyShader_.setVec3("uSunDir", Vec3(0.55f, 0.52f, 0.65f).normalized());
+    skyShader_.setFloat("uTime", state.worldTime);
+    quadMesh_.draw();
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+}
+
+void Renderer::renderWater(const GameState& state) {
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    waterShader_.use();
+    waterShader_.setMat4("uVP", vpMat_);
+    waterShader_.setVec3("uCamPos", cam_.eyePos());
+    waterShader_.setVec3("uSunDir", Vec3(0.55f, 0.52f, 0.65f).normalized());
+    waterShader_.setFloat("uTime", state.worldTime);
+    waterMesh_.draw();
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
+void Renderer::renderSceneGeometry(const GameState& state) {
+    renderCitadelStructures(state);
+    renderAncientRuins(state);
+    renderResourceNodes(state);
+    renderPlayer(state);
+    for (const auto& npc : state.npcs) renderNpc(npc, state.worldTime);
+    for (const auto& e : state.enemies) {
+        if (e.alive) renderEnemy(e, state.worldTime);
+    }
+}
+
+// ============================================================================
+// World Architecture: Aetherbrook Citadel (Midgar-Meets-Medieval Fusion)
+// ============================================================================
+
+void Renderer::renderCitadelStructures(const GameState& state) {
+    float t = state.worldTime;
+
+    MaterialParams stone{MaterialTex::CobbleStone, {0.82f, 0.85f, 0.90f}, {0,0,0}, 0.12f, 0.78f, 2.0f, 0.9f, 0.12f};
+    MaterialParams steel{MaterialTex::ReactorSteel, {0.72f, 0.78f, 0.85f}, {0,0,0}, 0.82f, 0.34f, 1.5f, 1.0f, 0.25f};
+    MaterialParams timber{MaterialTex::TimberPlaster, {0.95f, 0.92f, 0.88f}, {0,0,0}, 0.05f, 0.78f, 2.0f, 0.85f, 0.08f};
+    MaterialParams roof{MaterialTex::CobbleStone, {0.20f, 0.25f, 0.34f}, {0,0,0}, 0.25f, 0.55f, 2.5f, 0.7f, 0.18f};
+    MaterialParams makoGlow{MaterialTex::MakoCrystal, {0.25f, 1.0f, 0.88f}, {0.28f, 1.35f, 1.15f}, 0.2f, 0.2f, 1.0f, 0.6f, 0.5f};
+
+    // 1. CENTRAL MAKO REACTOR FOUNTAIN SPIRE at (0, 0)
+    float baseY = WorldTerrain::getHeight(0.0f, 0.0f);
+    drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.35f, 0}) * Mat4::scale({5.2f, 0.7f, 5.2f}), stone);
+    drawMesh(cylMesh_, Mat4::translate({0, baseY + 0.72f, 0}) * Mat4::scale({4.3f, 0.18f, 4.3f}), makoGlow);
+    drawMesh(cylMesh_, Mat4::translate({0, baseY + 2.6f, 0}) * Mat4::scale({1.7f, 3.8f, 1.7f}), steel);
+
+    // Rotating glowing Mako Core Crystal hovering at top of spire
+    Mat4 coreM = Mat4::translate({0, baseY + 5.0f + std::sin(t * 2.1f) * 0.22f, 0})
+               * Mat4::rotateY(t * 0.9f)
+               * Mat4::scale({1.35f, 1.65f, 1.35f});
+    drawMesh(crystalMesh_, coreM, makoGlow);
+
+    // 4 Industrial Midgar-style reactor buttress struts around the spire
+    for (int i = 0; i < 4; ++i) {
+        float a = float(i) * PI * 0.5f + PI * 0.25f;
+        Vec3 pos = {std::cos(a) * 2.0f, baseY + 2.4f, std::sin(a) * 2.0f};
+        Mat4 m = Mat4::translate(pos) * Mat4::rotateY(-a) * Mat4::rotateZ(0.22f) * Mat4::scale({0.42f, 4.4f, 0.52f});
+        drawMesh(boxMesh_, m, steel);
+    }
+
+    // 2. CID'S MAKO FORGE (West Town Quarter: -14, -9.5)
+    float fy = WorldTerrain::getHeight(-14.0f, -9.5f);
+    drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 1.2f, -9.5f}) * Mat4::scale({6.2f, 2.4f, 5.2f}), stone);
+    drawMesh(boxMesh_, Mat4::translate({-14.0f, fy + 3.4f, -9.5f}) * Mat4::scale({6.5f, 2.1f, 5.5f}), timber);
+    drawMesh(coneMesh_, Mat4::translate({-14.0f, fy + 5.7f, -9.5f}) * Mat4::rotateY(PI * 0.25f) * Mat4::scale({7.6f, 2.8f, 6.8f}), roof);
+    // Reactor pipes & framed glowing forge hearth recessed into front wall
+    drawMesh(cylMesh_, Mat4::translate({-11.2f, fy + 3.8f, -7.8f}) * Mat4::scale({0.85f, 5.6f, 0.85f}), steel);
+    drawMesh(boxMesh_, Mat4::translate({-13.2f, fy + 1.05f, -6.88f}) * Mat4::scale({1.85f, 1.55f, 0.28f}), steel);
+    MaterialParams furnaceGlow{MaterialTex::MakoCrystal, {1.0f, 0.44f, 0.12f}, {1.5f, 0.52f, 0.12f}, 0.0f, 0.4f, 1.0f, 0.4f, 0.0f};
+    drawMesh(boxMesh_, Mat4::translate({-13.2f, fy + 0.95f, -6.80f}) * Mat4::scale({1.35f, 1.15f, 0.22f}), furnaceGlow);
+
+    // 3. AETHERBROOK WATCHTOWER (East Town Quarter: 14, -9.5)
+    float wy = WorldTerrain::getHeight(14.0f, -9.5f);
+    drawMesh(cylMesh_, Mat4::translate({14.0f, wy + 3.6f, -9.5f}) * Mat4::scale({4.4f, 7.2f, 4.4f}), stone);
+    drawMesh(cylMesh_, Mat4::translate({14.0f, wy + 7.4f, -9.5f}) * Mat4::scale({5.2f, 0.9f, 5.2f}), steel);
+    drawMesh(coneMesh_, Mat4::translate({14.0f, wy + 9.4f, -9.5f}) * Mat4::scale({5.4f, 3.2f, 5.4f}), roof);
+    drawMesh(sphereMesh_, Mat4::translate({14.0f, wy + 8.1f, -7.2f}) * Mat4::scale(0.85f), makoGlow);
+
+    // 4. MAKO STREET LANTERNS lining the plaza & roads
+    const Vec2 lanterns[] = {
+        {-5.2f, 6.5f}, {5.2f, 6.5f}, {-5.2f, -6.5f}, {5.2f, -6.5f},
+        {-11.5f, 2.5f}, {11.5f, 2.5f}, {-3.8f, -18.0f}, {3.8f, -18.0f}
+    };
+    for (auto l : lanterns) {
+        float ly = WorldTerrain::getHeight(l.x, l.y);
+        drawMesh(cylMesh_, Mat4::translate({l.x, ly + 1.7f, l.y}) * Mat4::scale({0.18f, 3.4f, 0.18f}), steel);
+        drawMesh(boxMesh_, Mat4::translate({l.x, ly + 3.5f, l.y}) * Mat4::scale({0.42f, 0.55f, 0.42f}), makoGlow);
+    }
+
+    // 5. LUMINOUS RIVER WOODEN FISHING PIER (x: 15..26, z: 19.5)
+    MaterialParams woodPlank{MaterialTex::OrganicBark, {0.48f, 0.34f, 0.22f}, {0,0,0}, 0.05f, 0.85f, 2.0f, 0.9f, 0.08f};
+    float pierY = WorldTerrain::WATER_LEVEL + 0.38f;
+    drawMesh(boxMesh_, Mat4::translate({20.5f, pierY, 19.5f}) * Mat4::scale({12.0f, 0.25f, 4.2f}), woodPlank);
+    for (float px = 15.5f; px <= 26.0f; px += 3.4f) {
+        drawMesh(cylMesh_, Mat4::translate({px, pierY - 0.7f, 17.6f}) * Mat4::scale({0.32f, 2.1f, 0.32f}), woodPlank);
+        drawMesh(cylMesh_, Mat4::translate({px, pierY - 0.7f, 21.4f}) * Mat4::scale({0.32f, 2.1f, 0.32f}), woodPlank);
+    }
+    // Lantern at tip of pier
+    drawMesh(cylMesh_, Mat4::translate({26.0f, pierY + 1.4f, 17.6f}) * Mat4::scale({0.16f, 2.8f, 0.16f}), steel);
+    drawMesh(boxMesh_, Mat4::translate({26.0f, pierY + 2.85f, 17.6f}) * Mat4::scale({0.36f, 0.45f, 0.36f}), makoGlow);
+}
+
+void Renderer::renderAncientRuins(const GameState& state) {
+    float ry = WorldTerrain::getHeight(0.0f, -44.0f);
+    MaterialParams ruinStone{MaterialTex::CobbleStone, {0.42f, 0.50f, 0.56f}, {0,0,0}, 0.18f, 0.76f, 2.0f, 1.0f, 0.18f};
+    MaterialParams runeGlow{MaterialTex::MakoCrystal, {0.18f, 0.98f, 0.82f}, {0.22f, 1.15f, 0.96f}, 0.2f, 0.2f, 1.0f, 0.5f, 0.4f};
+
+    // Ring of 8 Ancient Monolithic Tech Pillars around Boss Arena
+    for (int i = 0; i < 8; ++i) {
+        float a = float(i) / 8.0f * TWO_PI;
+        float px = std::cos(a) * 13.5f;
+        float pz = -44.0f + std::sin(a) * 13.5f;
+        float h = (i % 2 == 0) ? 7.2f : 4.8f;
+        float py = WorldTerrain::getHeight(px, pz);
+        drawMesh(boxMesh_, Mat4::translate({px, py + h * 0.5f, pz}) * Mat4::rotateY(-a) * Mat4::scale({1.4f, h, 1.4f}), ruinStone);
+        if (i % 2 == 0) {
+            drawMesh(boxMesh_, Mat4::translate({px, py + h * 0.65f, pz}) * Mat4::rotateY(-a) * Mat4::scale({1.46f, 0.35f, 1.46f}), runeGlow);
+        }
+    }
+    // Glowing Ancient Rune Ring on Boss Arena floor
+    drawMesh(ringMesh_, Mat4::translate({0.0f, ry + 0.08f, -44.0f}) * Mat4::rotateY(state.worldTime * 0.2f) * Mat4::scale({8.5f, 1.0f, 8.5f}), runeGlow);
+}
+
+// ============================================================================
+// RuneScape Skilling Nodes (Trees, Ore Veins, Mako Crystals, Anvil, Campfire)
+// ============================================================================
+
+void Renderer::renderResourceNodes(const GameState& state) {
+    float t = state.worldTime;
+
+    MaterialParams bark{MaterialTex::OrganicBark, {0.45f, 0.30f, 0.20f}, {0,0,0}, 0.04f, 0.88f, 1.5f, 0.9f, 0.08f};
+    MaterialParams oakLeaf{MaterialTex::TerrainDetail, {0.16f, 0.42f, 0.20f}, {0,0,0}, 0.02f, 0.80f, 2.0f, 0.6f, 0.14f};
+    MaterialParams willowLeaf{MaterialTex::MakoCrystal, {0.18f, 0.72f, 0.62f}, {0.06f, 0.35f, 0.30f}, 0.1f, 0.5f, 1.5f, 0.5f, 0.30f};
+    MaterialParams rock{MaterialTex::CobbleStone, {0.46f, 0.48f, 0.52f}, {0,0,0}, 0.22f, 0.75f, 1.5f, 1.0f, 0.12f};
+    MaterialParams ironOre{MaterialTex::ReactorSteel, {0.68f, 0.54f, 0.44f}, {0,0,0}, 0.78f, 0.35f, 1.0f, 0.8f, 0.2f};
+    MaterialParams mithrilOre{MaterialTex::ReactorSteel, {0.38f, 0.62f, 0.96f}, {0.05f, 0.14f, 0.32f}, 0.88f, 0.25f, 1.0f, 0.8f, 0.3f};
+    MaterialParams makoOre{MaterialTex::MakoCrystal, {0.22f, 1.0f, 0.86f}, {0.25f, 1.25f, 1.05f}, 0.25f, 0.18f, 1.0f, 0.7f, 0.45f};
+    MaterialParams steel{MaterialTex::ReactorSteel, {0.48f, 0.52f, 0.58f}, {0,0,0}, 0.85f, 0.32f, 1.0f, 0.9f, 0.25f};
+
+    for (const auto& r : state.resources) {
+        float shake = r.shakeTimer > 0.0f ? std::sin(t * 55.0f) * 0.09f : 0.0f;
+        Mat4 base = Mat4::translate(r.pos) * Mat4::rotateY(r.yaw) * Mat4::rotateZ(shake) * Mat4::scale(r.scale);
+
+        if (r.type == ResourceType::OakTree || r.type == ResourceType::AetherWillow) {
+            if (r.depleted) {
+                // Chopped tree stump!
+                drawMesh(cylMesh_, base * Mat4::translate({0, 0.35f, 0}) * Mat4::scale({0.7f, 0.7f, 0.7f}), bark);
+            } else {
+                const auto& canopyMat = (r.type == ResourceType::AetherWillow) ? willowLeaf : oakLeaf;
+                drawMesh(cylMesh_, base * Mat4::translate({0, 1.6f, 0}) * Mat4::scale({0.58f, 3.2f, 0.58f}), bark);
+                drawMesh(coneMesh_, base * Mat4::translate({0, 3.6f, 0}) * Mat4::scale({3.4f, 2.8f, 3.4f}), canopyMat);
+                drawMesh(coneMesh_, base * Mat4::translate({0, 5.1f, 0}) * Mat4::scale({2.5f, 2.4f, 2.5f}), canopyMat);
+                drawMesh(coneMesh_, base * Mat4::translate({0, 6.3f, 0}) * Mat4::scale({1.5f, 1.8f, 1.5f}), canopyMat);
+            }
+        } else if (r.type == ResourceType::IronVein || r.type == ResourceType::MithrilVein || r.type == ResourceType::MakoCrystalVein) {
+            // Base boulder
+            drawMesh(sphereMesh_, base * Mat4::translate({0, 0.55f, 0}) * Mat4::scale({2.3f, 1.5f, 2.1f}), rock);
+            if (!r.depleted) {
+                const auto& veinMat = (r.type == ResourceType::MakoCrystalVein) ? makoOre
+                                    : (r.type == ResourceType::MithrilVein ? mithrilOre : ironOre);
+                drawMesh(crystalMesh_, base * Mat4::translate({0.2f, 0.7f, 0.1f}) * Mat4::rotateZ(-0.25f) * Mat4::scale(1.1f), veinMat);
+                drawMesh(crystalMesh_, base * Mat4::translate({-0.45f, 0.6f, -0.25f}) * Mat4::rotateZ(0.38f) * Mat4::rotateX(0.2f) * Mat4::scale(0.85f), veinMat);
+                drawMesh(crystalMesh_, base * Mat4::translate({0.05f, 0.55f, -0.5f}) * Mat4::rotateX(-0.35f) * Mat4::scale(0.75f), veinMat);
+            }
+        } else if (r.type == ResourceType::FishingTrout || r.type == ResourceType::FishingMakoSalmon) {
+            // Rippling luminous fishing ring in the river
+            float pulse = 0.85f + 0.25f * std::sin(t * 3.0f + float(r.id));
+            MaterialParams fishMat = (r.type == ResourceType::FishingMakoSalmon) ? makoOre
+                : MaterialParams{MaterialTex::White, {0.45f, 0.88f, 1.0f}, {0.18f, 0.55f, 0.85f}, 0.1f, 0.2f, 1.0f, 0.0f, 0.0f};
+            drawMesh(ringMesh_, Mat4::translate(r.pos + Vec3(0, 0.06f, 0)) * Mat4::scale({1.35f * pulse, 1.0f, 1.35f * pulse}), fishMat);
+        } else if (r.type == ResourceType::CraftingAnvil) {
+            drawMesh(boxMesh_, base * Mat4::translate({0, 0.35f, 0}) * Mat4::scale({0.95f, 0.7f, 0.65f}), steel);
+            drawMesh(boxMesh_, base * Mat4::translate({0, 0.82f, 0}) * Mat4::scale({1.45f, 0.35f, 0.58f}), steel);
+            drawMesh(crystalMesh_, base * Mat4::translate({0.55f, 0.95f, 0}) * Mat4::scale(0.32f), makoOre);
+        } else if (r.type == ResourceType::CookingCampfire) {
+            // Stone ring + firewood + flickering flame crystals
+            for (int i = 0; i < 6; ++i) {
+                float a = float(i) / 6.0f * TWO_PI;
+                drawMesh(sphereMesh_, base * Mat4::translate({std::cos(a) * 0.75f, 0.18f, std::sin(a) * 0.75f}) * Mat4::scale({0.45f, 0.32f, 0.45f}), rock);
+            }
+            drawMesh(cylMesh_, base * Mat4::translate({0, 0.22f, 0}) * Mat4::rotateZ(1.3f) * Mat4::scale({0.18f, 1.1f, 0.18f}), bark);
+            drawMesh(cylMesh_, base * Mat4::translate({0, 0.22f, 0}) * Mat4::rotateX(1.3f) * Mat4::scale({0.18f, 1.1f, 0.18f}), bark);
+            float fScale = 0.85f + 0.22f * std::sin(t * 14.0f);
+            MaterialParams flame{MaterialTex::White, {1.0f, 0.65f, 0.15f}, {1.8f, 0.85f, 0.18f}, 0.0f, 0.3f, 1.0f, 0.0f, 0.0f};
+            drawMesh(crystalMesh_, base * Mat4::translate({0, 0.22f, 0}) * Mat4::rotateY(t * 3.0f) * Mat4::scale({0.55f, 0.95f * fScale, 0.55f}), flame);
+        }
+    }
+}
+
+// ============================================================================
+// Realistic Proportioned FF7 Remake Hero (SOLDIER Mako Knight + Buster Sword)
+// ============================================================================
+
+void Renderer::renderPlayer(const GameState& state) {
+    const auto& p = state.player;
+    bool isMoving = (p.action == PlayerAction::Moving) ||
+                    (p.action == PlayerAction::Combat && p.swingTimer <= 0.0f && p.animPhase > 0.0f);
+    float runAmp = (p.action == PlayerAction::Moving) ? 0.62f : 0.0f;
+    float legSwing = std::sin(p.animPhase) * runAmp;
+    float bob = std::fabs(std::cos(p.animPhase)) * (runAmp * 0.08f) + std::sin(state.worldTime * 2.5f) * 0.015f;
+
+    float swingAngle = 0.0f;
+    if (p.swingTimer > 0.0f) {
+        float k = 1.0f - clampf(p.swingTimer / 0.5f, 0.0f, 1.0f);
+        swingAngle = std::sin(k * PI) * 2.25f;
+    }
+
+    Vec3 flashAdd = p.hitFlash > 0.0f ? Vec3(1.1f, 0.25f, 0.25f) : Vec3(0, 0, 0);
+    bool hasMakoArmor = (p.equippedArmor == ItemId::MakoAegisArmor);
+    bool hasMakoSword = (p.equippedWeapon == ItemId::MakoBusterBlade);
+
+    MaterialParams skin{MaterialTex::White, {0.90f, 0.74f, 0.63f}, flashAdd, 0.02f, 0.62f, 1.0f, 0.0f, 0.22f};
+    MaterialParams tunic{MaterialTex::TimberPlaster, hasMakoArmor ? Vec3(0.14f, 0.38f, 0.48f) : Vec3(0.14f, 0.18f, 0.28f),
+                         flashAdd, 0.22f, 0.58f, 1.0f, 0.5f, 0.30f};
+    MaterialParams pants{MaterialTex::White, {0.11f, 0.13f, 0.18f}, flashAdd, 0.10f, 0.74f, 1.0f, 0.0f, 0.22f};
+    MaterialParams armor{MaterialTex::ReactorSteel, hasMakoArmor ? Vec3(0.32f, 0.82f, 0.92f) : Vec3(0.55f, 0.60f, 0.68f),
+                         hasMakoArmor ? Vec3(0.06f, 0.35f, 0.40f) + flashAdd : flashAdd, 0.88f, 0.26f, 1.0f, 0.9f, 0.38f};
+    MaterialParams leather{MaterialTex::OrganicBark, {0.22f, 0.15f, 0.11f}, flashAdd, 0.08f, 0.65f, 1.0f, 0.5f, 0.15f};
+    MaterialParams hair{MaterialTex::White, {0.96f, 0.84f, 0.38f}, flashAdd, 0.12f, 0.46f, 1.0f, 0.0f, 0.32f};
+    MaterialParams bladeMat{MaterialTex::ReactorSteel, {1.0f, 1.0f, 1.0f},
+                            hasMakoSword ? Vec3(0.12f, 0.82f, 0.74f) : Vec3(0.03f, 0.10f, 0.14f), 0.92f, 0.22f, 1.0f, 0.7f, 0.42f};
+
+    Mat4 root = Mat4::translate(p.pos + Vec3(0.0f, bob, 0.0f)) * Mat4::rotateY(p.yaw);
+
+    // Legs (realistic 0.92m leg length)
+    Mat4 lLeg = root * Mat4::translate({-0.13f, 0.88f, 0.0f}) * Mat4::rotateX(legSwing);
+    drawMesh(boxMesh_, lLeg * Mat4::translate({0, -0.22f, 0}) * Mat4::scale({0.16f, 0.44f, 0.18f}), pants);
+    drawMesh(boxMesh_, lLeg * Mat4::translate({0, -0.62f, 0.02f}) * Mat4::scale({0.15f, 0.42f, 0.17f}), leather);
+    drawMesh(boxMesh_, lLeg * Mat4::translate({0, -0.83f, 0.06f}) * Mat4::scale({0.16f, 0.12f, 0.26f}), armor);
+
+    Mat4 rLeg = root * Mat4::translate({0.13f, 0.88f, 0.0f}) * Mat4::rotateX(-legSwing);
+    drawMesh(boxMesh_, rLeg * Mat4::translate({0, -0.22f, 0}) * Mat4::scale({0.16f, 0.44f, 0.18f}), pants);
+    drawMesh(boxMesh_, rLeg * Mat4::translate({0, -0.62f, 0.02f}) * Mat4::scale({0.15f, 0.42f, 0.17f}), leather);
+    drawMesh(boxMesh_, rLeg * Mat4::translate({0, -0.83f, 0.06f}) * Mat4::scale({0.16f, 0.12f, 0.26f}), armor);
+
+    // Pelvis + SOLDIER utility belt + Athletic Torso
+    drawMesh(boxMesh_, root * Mat4::translate({0, 0.92f, 0}) * Mat4::scale({0.38f, 0.16f, 0.24f}), leather);
+    Mat4 torso = root * Mat4::translate({0, 1.24f, 0}) * Mat4::rotateY(swingAngle * 0.25f);
+    drawMesh(boxMesh_, torso * Mat4::scale({0.44f, 0.54f, 0.25f}), tunic);
+    // Strapped SOLDIER harness + glowing chest emblem
+    drawMesh(boxMesh_, torso * Mat4::translate({0, 0.02f, 0.135f}) * Mat4::rotateZ(0.65f) * Mat4::scale({0.09f, 0.56f, 0.03f}), leather);
+    drawMesh(boxMesh_, torso * Mat4::translate({0, 0.02f, 0.135f}) * Mat4::rotateZ(-0.65f) * Mat4::scale({0.09f, 0.56f, 0.03f}), leather);
+
+    // Iconic FF7 Asymmetric Riveted Metallic Left Pauldron!
+    drawMesh(boxMesh_, torso * Mat4::translate({-0.30f, 0.24f, 0.0f}) * Mat4::rotateZ(0.28f) * Mat4::scale({0.25f, 0.18f, 0.28f}), armor);
+
+    // Neck + Realistic Head + Sculpted Spiky FF7 Hero Hair
+    Mat4 head = torso * Mat4::translate({0, 0.41f, 0.01f});
+    drawMesh(cylMesh_, torso * Mat4::translate({0, 0.30f, 0}) * Mat4::scale({0.11f, 0.12f, 0.11f}), skin);
+    drawMesh(sphereMesh_, head * Mat4::scale({0.23f, 0.27f, 0.24f}), skin);
+    drawMesh(spikyHairMesh_, head * Mat4::translate({0, 0.02f, 0.0f}), hair);
+
+    // Left Arm
+    Mat4 lArm = torso * Mat4::translate({-0.29f, 0.18f, 0}) * Mat4::rotateX(-legSwing * 0.7f - (p.castTimer > 0 ? 1.1f : 0.0f));
+    drawMesh(boxMesh_, lArm * Mat4::translate({0, -0.17f, 0}) * Mat4::scale({0.12f, 0.32f, 0.12f}), skin);
+    drawMesh(boxMesh_, lArm * Mat4::translate({0, -0.42f, 0.02f}) * Mat4::scale({0.13f, 0.28f, 0.13f}), armor);
+
+    // Right Arm + Buster Sword!
+    float rArmPitch = legSwing * 0.7f;
+    if (p.weaponDrawn || p.swingTimer > 0.0f) {
+        rArmPitch = -0.95f + swingAngle * 1.15f;
+    } else if (p.castTimer > 0.0f) {
+        rArmPitch = -1.35f;
+    }
+    Mat4 rArm = torso * Mat4::translate({0.29f, 0.18f, 0}) * Mat4::rotateX(rArmPitch);
+    drawMesh(boxMesh_, rArm * Mat4::translate({0, -0.17f, 0}) * Mat4::scale({0.12f, 0.32f, 0.12f}), skin);
+    drawMesh(boxMesh_, rArm * Mat4::translate({0, -0.42f, 0.02f}) * Mat4::scale({0.13f, 0.28f, 0.13f}), armor);
+
+    if (p.weaponDrawn || p.swingTimer > 0.0f) {
+        // Wielding the Buster Sword in combat/skilling!
+        Mat4 swordM = rArm * Mat4::translate({0.0f, -0.54f, 0.10f})
+                           * Mat4::rotateX(1.32f)
+                           * Mat4::rotateY(0.18f)
+                           * Mat4::scale(0.95f);
+        drawMesh(busterSwordMesh_, swordM, bladeMat);
+    } else {
+        // Slung diagonally across SOLDIER back when exploring!
+        Mat4 backSword = torso * Mat4::translate({0.08f, -0.25f, -0.18f})
+                               * Mat4::rotateZ(0.45f)
+                               * Mat4::scale(0.92f);
+        drawMesh(busterSwordMesh_, backSword, bladeMat);
+    }
+    (void)isMoving;
+}
+
+// ============================================================================
+// NPCs & Enemies (Scrapper, Shinra Hound, Mako Sentinel, Ancient Mako Golem)
+// ============================================================================
+
+void Renderer::renderNpc(const Npc& npc, float time) {
+    float bob = std::sin(time * 2.2f + float(npc.id)) * 0.02f;
+    Mat4 root = Mat4::translate(npc.pos + Vec3(0, bob, 0)) * Mat4::rotateY(npc.yaw);
+
+    MaterialParams skin{MaterialTex::White, {0.88f, 0.72f, 0.60f}, {0,0,0}, 0.02f, 0.65f, 1.0f, 0.0f, 0.2f};
+    MaterialParams coat{MaterialTex::TimberPlaster, npc.tunicColor, {0,0,0}, 0.12f, 0.68f, 1.0f, 0.5f, 0.28f};
+    MaterialParams boots{MaterialTex::OrganicBark, {0.18f, 0.15f, 0.14f}, {0,0,0}, 0.1f, 0.72f, 1.0f, 0.4f, 0.15f};
+    MaterialParams goldMarker{MaterialTex::White, {1.0f, 0.88f, 0.25f}, {1.2f, 0.92f, 0.18f}, 0.4f, 0.2f, 1.0f, 0.0f, 0.5f};
+
+    drawMesh(boxMesh_, root * Mat4::translate({-0.12f, 0.42f, 0}) * Mat4::scale({0.15f, 0.84f, 0.16f}), boots);
+    drawMesh(boxMesh_, root * Mat4::translate({ 0.12f, 0.42f, 0}) * Mat4::scale({0.15f, 0.84f, 0.16f}), boots);
+    drawMesh(boxMesh_, root * Mat4::translate({0, 1.15f, 0}) * Mat4::scale({0.46f, 0.72f, 0.28f}), coat);
+    drawMesh(sphereMesh_, root * Mat4::translate({0, 1.66f, 0}) * Mat4::scale({0.24f, 0.27f, 0.24f}), skin);
+    drawMesh(boxMesh_, root * Mat4::translate({-0.29f, 1.12f, 0}) * Mat4::scale({0.12f, 0.55f, 0.12f}), coat);
+    drawMesh(boxMesh_, root * Mat4::translate({ 0.29f, 1.12f, 0}) * Mat4::scale({0.12f, 0.55f, 0.12f}), coat);
+
+    // Floating Golden Quest Diamond above NPC
+    Mat4 qm = Mat4::translate(npc.pos + Vec3(0, 2.25f + std::sin(time * 3.5f + float(npc.id)) * 0.12f, 0))
+            * Mat4::rotateY(time * 2.0f) * Mat4::scale({0.25f, 0.35f, 0.25f});
+    drawMesh(crystalMesh_, qm, goldMarker);
+}
+
+void Renderer::renderEnemy(const Enemy& e, float time) {
+    Vec3 flash = e.hitFlash > 0.0f ? Vec3(1.5f, 0.55f, 0.45f) : Vec3(0, 0, 0);
+    if (e.staggered) flash += Vec3(0.45f, 0.28f, 0.05f);
+    if (e.chillTimer > 0.0f) flash += Vec3(0.08f, 0.30f, 0.52f);
+
+    Mat4 root = Mat4::translate(e.pos) * Mat4::rotateY(e.yaw);
+    if (e.staggered) {
+        root = root * Mat4::rotateX(0.28f); // Staggered slump!
+    }
+
+    MaterialParams darkMetal{MaterialTex::ReactorSteel, {0.34f, 0.38f, 0.44f}, flash, 0.85f, 0.32f, 1.2f, 0.9f, 0.32f};
+    MaterialParams rustArmor{MaterialTex::CobbleStone, {0.46f, 0.34f, 0.28f}, flash, 0.45f, 0.62f, 1.2f, 0.8f, 0.22f};
+    MaterialParams redOptic{MaterialTex::White, {1.0f, 0.22f, 0.16f}, {1.6f, 0.25f, 0.18f}, 0.1f, 0.2f, 1.0f, 0.0f, 0.4f};
+    MaterialParams makoCore{MaterialTex::MakoCrystal, {0.20f, 1.0f, 0.86f}, {0.30f, 1.45f, 1.20f}, 0.2f, 0.2f, 1.0f, 0.6f, 0.5f};
+
+    float stride = std::sin(e.animPhase) * 0.45f;
+
+    if (e.kind == EnemyKind::MakoScrapper) {
+        drawMesh(boxMesh_, root * Mat4::translate({-0.16f, 0.42f, 0}) * Mat4::rotateX(stride) * Mat4::scale({0.18f, 0.72f, 0.18f}), rustArmor);
+        drawMesh(boxMesh_, root * Mat4::translate({ 0.16f, 0.42f, 0}) * Mat4::rotateX(-stride) * Mat4::scale({0.18f, 0.72f, 0.18f}), rustArmor);
+        drawMesh(boxMesh_, root * Mat4::translate({0, 1.05f, 0.06f}) * Mat4::rotateX(0.18f) * Mat4::scale({0.58f, 0.62f, 0.36f}), rustArmor);
+        drawMesh(sphereMesh_, root * Mat4::translate({0, 1.52f, 0.12f}) * Mat4::scale({0.34f, 0.32f, 0.34f}), darkMetal);
+        drawMesh(boxMesh_, root * Mat4::translate({0, 1.54f, 0.27f}) * Mat4::scale({0.22f, 0.08f, 0.08f}), redOptic);
+        // Crystal club weapon
+        drawMesh(crystalMesh_, root * Mat4::translate({0.42f, 1.05f, 0.35f}) * Mat4::rotateX(1.1f + stride * 0.5f) * Mat4::scale(0.55f), makoCore);
+    } else if (e.kind == EnemyKind::GuardHound) {
+        // Quadruped Shinra biomechanical wolf
+        drawMesh(boxMesh_, root * Mat4::translate({0, 0.78f, 0}) * Mat4::scale({0.52f, 0.44f, 1.15f}), darkMetal);
+        drawMesh(boxMesh_, root * Mat4::translate({0, 0.96f, 0.66f}) * Mat4::scale({0.36f, 0.32f, 0.46f}), darkMetal);
+        drawMesh(boxMesh_, root * Mat4::translate({0, 1.00f, 0.88f}) * Mat4::scale({0.26f, 0.10f, 0.08f}), redOptic);
+        // 4 articulated robotic legs
+        const float lx[4] = {-0.24f, 0.24f, -0.24f, 0.24f};
+        const float lz[4] = { 0.40f, 0.40f, -0.40f, -0.40f};
+        for (int i = 0; i < 4; ++i) {
+            float s = (i == 0 || i == 3) ? stride : -stride;
+            drawMesh(boxMesh_, root * Mat4::translate({lx[i], 0.42f, lz[i]}) * Mat4::rotateX(s) * Mat4::scale({0.14f, 0.74f, 0.16f}), darkMetal);
+        }
+        // Glowing dorsal reactor fins
+        drawMesh(crystalMesh_, root * Mat4::translate({0, 0.98f, -0.15f}) * Mat4::rotateX(-0.5f) * Mat4::scale({0.35f, 0.45f, 0.35f}), makoCore);
+    } else if (e.kind == EnemyKind::MakoSentinel) {
+        // Tall Armored Knight Automaton
+        drawMesh(boxMesh_, root * Mat4::translate({-0.22f, 0.55f, 0}) * Mat4::rotateX(stride) * Mat4::scale({0.24f, 1.1f, 0.26f}), darkMetal);
+        drawMesh(boxMesh_, root * Mat4::translate({ 0.22f, 0.55f, 0}) * Mat4::rotateX(-stride) * Mat4::scale({0.24f, 1.1f, 0.26f}), darkMetal);
+        drawMesh(boxMesh_, root * Mat4::translate({0, 1.55f, 0}) * Mat4::scale({0.88f, 0.96f, 0.52f}), darkMetal);
+        drawMesh(sphereMesh_, root * Mat4::translate({0, 1.55f, 0.25f}) * Mat4::scale(0.36f), makoCore);
+        drawMesh(boxMesh_, root * Mat4::translate({0, 2.25f, 0}) * Mat4::scale({0.38f, 0.40f, 0.38f}), darkMetal);
+        drawMesh(boxMesh_, root * Mat4::translate({0, 2.28f, 0.20f}) * Mat4::scale({0.28f, 0.09f, 0.06f}), redOptic);
+        // Energy Halberd
+        drawMesh(cylMesh_, root * Mat4::translate({0.58f, 1.6f, 0.3f}) * Mat4::rotateX(0.35f) * Mat4::scale({0.10f, 2.6f, 0.10f}), darkMetal);
+        drawMesh(crystalMesh_, root * Mat4::translate({0.58f, 2.6f, 0.65f}) * Mat4::rotateX(0.35f) * Mat4::scale({0.45f, 0.7f, 0.45f}), makoCore);
+    } else {
+        // BOSS: ANCIENT MAKO GOLEM (4.4m Towering Colossus with Orbiting Crystals!)
+        float hover = std::sin(time * 2.2f) * 0.14f;
+        MaterialParams golemStone{MaterialTex::CobbleStone, {0.30f, 0.36f, 0.42f}, flash, 0.42f, 0.58f, 2.0f, 1.0f, 0.35f};
+
+        drawMesh(boxMesh_, root * Mat4::translate({-0.68f, 0.95f, 0}) * Mat4::rotateX(stride * 0.6f) * Mat4::scale({0.68f, 1.9f, 0.72f}), golemStone);
+        drawMesh(boxMesh_, root * Mat4::translate({ 0.68f, 0.95f, 0}) * Mat4::rotateX(-stride * 0.6f) * Mat4::scale({0.68f, 1.9f, 0.72f}), golemStone);
+        // Massive Reactor Torso
+        Mat4 body = root * Mat4::translate({0, 2.65f + hover, 0});
+        drawMesh(boxMesh_, body * Mat4::scale({2.1f, 1.75f, 1.35f}), golemStone);
+        drawMesh(sphereMesh_, body * Mat4::translate({0, 0.05f, 0.62f}) * Mat4::scale(0.95f), makoCore);
+        // Shoulder Reactor Pauldrons
+        drawMesh(boxMesh_, body * Mat4::translate({-1.35f, 0.55f, 0}) * Mat4::scale({0.85f, 0.95f, 0.95f}), darkMetal);
+        drawMesh(boxMesh_, body * Mat4::translate({ 1.35f, 0.55f, 0}) * Mat4::scale({0.85f, 0.95f, 0.95f}), darkMetal);
+        // Floating Heavy Forearms
+        drawMesh(boxMesh_, body * Mat4::translate({-1.55f, -0.75f + std::sin(time * 3.0f) * 0.12f, 0.35f}) * Mat4::scale({0.68f, 1.35f, 0.72f}), golemStone);
+        drawMesh(boxMesh_, body * Mat4::translate({ 1.55f, -0.75f - std::sin(time * 3.0f) * 0.12f, 0.35f}) * Mat4::scale({0.68f, 1.35f, 0.72f}), golemStone);
+        // Head Crown + Red Eye Slit
+        drawMesh(boxMesh_, body * Mat4::translate({0, 1.25f, 0.1f}) * Mat4::scale({0.82f, 0.72f, 0.82f}), darkMetal);
+        drawMesh(boxMesh_, body * Mat4::translate({0, 1.28f, 0.52f}) * Mat4::scale({0.64f, 0.16f, 0.08f}), redOptic);
+        // 4 Orbiting Mako Crystal Shards!
+        for (int i = 0; i < 4; ++i) {
+            float a = time * 1.4f + float(i) * PI * 0.5f;
+            Vec3 orbPos = {std::cos(a) * 2.4f, 0.6f + std::sin(time * 2.5f + float(i)) * 0.25f, std::sin(a) * 2.4f};
+            drawMesh(crystalMesh_, body * Mat4::translate(orbPos) * Mat4::rotateY(a * 2.0f) * Mat4::scale(0.68f), makoCore);
+        }
+    }
+}
+
+// ============================================================================
+// Dramatic 3D Spell VFX, Slash Trails, Lock-On Rings, and Lifestream Motes
+// ============================================================================
+
+void Renderer::renderVfxAndMotes(const GameState& state) {
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE); // Additive glow for FF7 Remake energy feel!
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+
+    vfxShader_.use();
+    vfxShader_.setMat4("uVP", vpMat_);
+
+    // 1. Enemy Target Lock-On Ring
+    if (state.player.targetEnemyId != -1) {
+        for (const auto& e : state.enemies) {
+            if (e.id == state.player.targetEnemyId && e.alive) {
+                float r = e.radius + 0.55f + 0.08f * std::sin(state.worldTime * 7.0f);
+                Mat4 m = Mat4::translate(e.pos + Vec3(0, 0.14f, 0)) * Mat4::rotateY(state.worldTime * 2.2f) * Mat4::scale({r, 1.0f, r});
+                vfxShader_.setMat4("uModel", m);
+                Vec3 col = e.staggered ? Vec3(1.0f, 0.65f, 0.12f) : Vec3(1.0f, 0.25f, 0.22f);
+                vfxShader_.setVec4("uColorAlpha", {col.x, col.y, col.z, 0.90f});
+                ringMesh_.draw();
+                break;
+            }
+        }
+    }
+
+    // 2. Active Combat & Skilling VFX
+    for (const auto& v : state.vfxEvents) {
+        float k = clampf(v.age / std::max(0.01f, v.duration), 0.0f, 1.0f);
+        float alpha = (1.0f - k) * 0.95f;
+
+        if (v.kind == VfxKind::MoveRing) {
+            float sc = lerpf(0.35f, 1.35f, k) * v.scale;
+            vfxShader_.setMat4("uModel", Mat4::translate(v.startPos) * Mat4::scale({sc, 1.0f, sc}));
+            vfxShader_.setVec4("uColorAlpha", {v.color.x, v.color.y, v.color.z, alpha});
+            ringMesh_.draw();
+        } else if (v.kind == VfxKind::SlashArc) {
+            Vec3 mid = lerp(v.startPos, v.endPos, 0.45f);
+            float yaw = std::atan2(v.endPos.x - v.startPos.x, v.endPos.z - v.startPos.z);
+            Mat4 m = Mat4::translate(mid) * Mat4::rotateY(yaw - PI * 0.5f + k * 0.8f) * Mat4::rotateZ(0.35f) * Mat4::scale(v.scale);
+            vfxShader_.setMat4("uModel", m);
+            vfxShader_.setVec4("uColorAlpha", {v.color.x, v.color.y, v.color.z, alpha});
+            slashMesh_.draw();
+        } else if (v.kind == VfxKind::Fireball) {
+            Vec3 pos = lerp(v.startPos, v.endPos, std::min(1.0f, k * 1.4f));
+            float sc = (k > 0.7f) ? lerpf(1.0f, 3.2f, (k - 0.7f) / 0.3f) : 0.95f;
+            vfxShader_.setMat4("uModel", Mat4::translate(pos) * Mat4::scale(sc * v.scale));
+            vfxShader_.setVec4("uColorAlpha", {1.0f, 0.45f, 0.10f, alpha});
+            sphereMesh_.draw();
+        } else if (v.kind == VfxKind::IceSpike) {
+            float grow = smoothstep(0.0f, 0.25f, k);
+            for (int i = 0; i < 3; ++i) {
+                float a = float(i) * 2.1f;
+                Mat4 m = Mat4::translate(v.startPos + Vec3(std::cos(a) * 0.5f, 0, std::sin(a) * 0.5f))
+                       * Mat4::rotateY(a) * Mat4::rotateZ(0.22f)
+                       * Mat4::scale({0.75f * v.scale, 1.85f * grow * v.scale, 0.75f * v.scale});
+                vfxShader_.setMat4("uModel", m);
+                vfxShader_.setVec4("uColorAlpha", {0.35f, 0.88f, 1.0f, alpha});
+                crystalMesh_.draw();
+            }
+        } else if (v.kind == VfxKind::LightningBolt) {
+            Vec3 mid = lerp(v.startPos, v.endPos, 0.5f);
+            float len = (v.endPos - v.startPos).length();
+            Mat4 m = Mat4::translate(mid) * Mat4::scale({0.28f * (1.0f - k * 0.5f), len, 0.28f * (1.0f - k * 0.5f)});
+            vfxShader_.setMat4("uModel", m);
+            vfxShader_.setVec4("uColorAlpha", {1.0f, 0.98f, 0.48f, alpha});
+            cylMesh_.draw();
+            // Ground shock ring
+            float sr = lerpf(0.5f, 3.5f, k);
+            vfxShader_.setMat4("uModel", Mat4::translate(v.endPos) * Mat4::scale({sr, 1.0f, sr}));
+            vfxShader_.setVec4("uColorAlpha", {0.95f, 0.92f, 0.35f, alpha});
+            ringMesh_.draw();
+        } else if (v.kind == VfxKind::CureSpiral || v.kind == VfxKind::LevelUpPillar) {
+            float h = lerpf(0.2f, 3.4f, k);
+            float sc = lerpf(1.4f, 0.6f, k) * v.scale;
+            vfxShader_.setMat4("uModel", Mat4::translate(v.startPos + Vec3(0, h, 0)) * Mat4::scale({sc, 1.0f, sc}));
+            vfxShader_.setVec4("uColorAlpha", {v.color.x, v.color.y, v.color.z, alpha});
+            ringMesh_.draw();
+            vfxShader_.setMat4("uModel", Mat4::translate(v.startPos + Vec3(0, h * 0.5f, 0)) * Mat4::scale({sc * 0.65f, 1.0f, sc * 0.65f}));
+            ringMesh_.draw();
+        } else if (v.kind == VfxKind::CrossSlash) {
+            // Iconic FF7 Limit Break Cross-Slash intersecting energy blades!
+            for (int i = 0; i < 3; ++i) {
+                float rot = float(i) * 1.05f + 0.4f;
+                Mat4 m = Mat4::translate(v.startPos) * Mat4::rotateY(state.worldTime * 4.0f + rot)
+                       * Mat4::rotateZ(rot) * Mat4::scale(v.scale * (0.75f + 0.6f * k));
+                vfxShader_.setMat4("uModel", m);
+                vfxShader_.setVec4("uColorAlpha", {0.22f, 0.98f, 0.92f, alpha});
+                slashMesh_.draw();
+            }
+            float sr = lerpf(0.8f, 5.2f, k);
+            vfxShader_.setMat4("uModel", Mat4::translate(v.startPos - Vec3(0, 1.1f, 0)) * Mat4::scale({sr, 1.0f, sr}));
+            vfxShader_.setVec4("uColorAlpha", {0.32f, 0.85f, 1.0f, alpha * 0.85f});
+            ringMesh_.draw();
+        } else if (v.kind == VfxKind::GatherSparks) {
+            for (int i = 0; i < 4; ++i) {
+                float a = float(i) * 1.57f + v.age * 5.0f;
+                Vec3 off = {std::cos(a) * k * 1.1f, k * 1.3f - k * k * 0.8f, std::sin(a) * k * 1.1f};
+                vfxShader_.setMat4("uModel", Mat4::translate(v.startPos + off) * Mat4::scale(0.14f));
+                vfxShader_.setVec4("uColorAlpha", {v.color.x, v.color.y, v.color.z, alpha});
+                sphereMesh_.draw();
+            }
+        }
+    }
+
+    // 3. Ambient Floating Lifestream Mako Motes drifting upward around the player & Citadel!
+    float t = state.worldTime;
+    for (int i = 0; i < 56; ++i) {
+        float seedA = hash21(i, 17, 901u) * TWO_PI;
+        float seedR = 2.0f + hash21(i, 31, 902u) * 28.0f;
+        float phase = std::fmod(t * (0.14f + hash21(i, 43, 903u) * 0.14f) + hash21(i, 59, 904u), 1.0f);
+        Vec3 center = (i < 24) ? Vec3(0, 0, 0) : state.player.pos;
+        float mx = center.x + std::cos(seedA + t * 0.22f) * seedR;
+        float mz = center.z + std::sin(seedA + t * 0.22f) * seedR;
+        float my = WorldTerrain::getHeight(mx, mz) + 0.4f + phase * 6.5f;
+        float alpha = std::sin(phase * PI) * 0.72f;
+        float sc = 0.08f + 0.06f * std::sin(t * 3.0f + float(i));
+        vfxShader_.setMat4("uModel", Mat4::translate({mx, my, mz}) * Mat4::scale(sc));
+        vfxShader_.setVec4("uColorAlpha", {0.20f, 1.0f, 0.86f, alpha});
+        sphereMesh_.draw();
+    }
+
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
+} // namespace mr

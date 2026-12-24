@@ -1,0 +1,9 @@
+build-native/
+build-web/
+build-ios/
+android/.gradle/
+android/app/build/
+android/local.properties
+*.o
+*.a
+.DS_Store

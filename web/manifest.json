@@ -1,0 +1,10 @@
+{
+  "name": "MAKO REALM — C++ Mobile RPG",
+  "short_name": "Mako Realm",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#050b16",
+  "theme_color": "#0c2238",
+  "description": "RuneScape skilling & quests fused with Final Fantasy 7 Remake PBR 3D graphics, ATB, Materia, and Limit Breaks — powered by C++17 & WebAssembly."
+}
